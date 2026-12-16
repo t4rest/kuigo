@@ -1,0 +1,23 @@
+version: '3'
+
+tasks:
+  install:frontend:
+    run: once
+    dir: frontend
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
+    cmds:
+      - npm ci
+
+  build:frontend:
+    run: once
+    deps: [install:frontend]
+    cmds:
+      - wails3 generate bindings -f '' -clean=true -ts -i
+      - npm run {{if .DEV}}build:dev{{else}}build{{end}} --prefix frontend
+
+  dev:frontend:
+    deps: [install:frontend]
+    dir: frontend
+    cmds:
+      - npm run dev -- --port {{.VITE_PORT}} --strictPort

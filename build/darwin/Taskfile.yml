@@ -1,0 +1,40 @@
+version: '3'
+
+includes:
+  common: ../Taskfile.yml
+
+tasks:
+  build:
+    deps: [common:build:frontend]
+    env:
+      CGO_ENABLED: "1"
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      CGO_CFLAGS: "-mmacosx-version-min=13.0"
+      CGO_LDFLAGS: "-mmacosx-version-min=13.0"
+    cmds:
+      - wails3 tool prepare-macos-output --dir "{{.BIN_DIR}}"
+      - go build -buildvcs=false {{if not .DEV}}-tags production -trimpath -ldflags="-s -w"{{end}} -o "{{.BIN_DIR}}/{{.APP_NAME}}" .
+
+  package:
+    deps: [build]
+    cmds:
+      - task: bundle
+
+  bundle:
+    internal: true
+    vars:
+      BUNDLE: '{{.BIN_DIR}}/{{.APP_NAME}}{{if .DEV}}.dev{{end}}.app'
+    cmds:
+      - mkdir -p "{{.BUNDLE}}/Contents/MacOS" "{{.BUNDLE}}/Contents/Resources"
+      - cp build/darwin/icons.icns "{{.BUNDLE}}/Contents/Resources"
+      - cp "build/darwin/Info{{if .DEV}}.dev{{end}}.plist" "{{.BUNDLE}}/Contents/Info.plist"
+      - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BUNDLE}}/Contents/MacOS"
+      - xattr -cr "{{.BUNDLE}}"
+      - codesign --force --deep --sign - "{{.BUNDLE}}"
+      - codesign --verify --deep --strict "{{.BUNDLE}}"
+
+  run:
+    cmds:
+      - task: bundle
+        vars: { DEV: "true" }
+      - '"{{.BIN_DIR}}/{{.APP_NAME}}.dev.app/Contents/MacOS/{{.APP_NAME}}"'

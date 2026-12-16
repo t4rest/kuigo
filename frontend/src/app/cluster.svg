@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 132" fill="none">
+  <defs>
+    <linearGradient id="top" x2="1" y2="1">
+      <stop stop-color="#9cfce6"/><stop offset="1" stop-color="#48d6bd"/>
+    </linearGradient>
+    <linearGradient id="left" x2=".3" y2="1">
+      <stop stop-color="#26bca6"/><stop offset="1" stop-color="#137981"/>
+    </linearGradient>
+    <linearGradient id="right" x2="0" y2="1">
+      <stop stop-color="#197e83"/><stop offset="1" stop-color="#124958"/>
+    </linearGradient>
+    <g id="pod" stroke="#8ef7df" stroke-linejoin="round" stroke-width="1">
+      <path fill="url(#left)" d="M-24-12 0 0v27l-24-13z"/>
+      <path fill="url(#right)" d="M24-12 0 0v27l24-13z"/>
+      <path fill="url(#top)" d="M0-25 24-12 0 1-24-12z"/>
+      <path d="M-15 0l6 6-6 1m8 4 3 2" stroke="#c5fff1" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <radialGradient id="grid">
+      <stop stop-color="#69c8bd" stop-opacity=".5"/><stop offset="1" stop-color="#69c8bd" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g stroke="url(#grid)">
+    <path d="m0 59 143 72M38 40l182 91M76 21l220 110M114 2l220 110M190 2l170 85M255 0l105 53
+             M360 59l-143 72M322 40 140 131M284 21 64 131M246 2 26 112M170 2 0 87M105 0 0 53"/>
+  </g>
+  <g stroke="#36c5ac" stroke-width="1.4" stroke-linecap="round">
+    <path d="M139 85 88 59H63m158 26 51-26h25M180 40l-83 42 83 42 83-42z" opacity=".6"/>
+    <path d="M139 81l41-21 41 21m-41-21V39M139 81l41 21 41-21" stroke-dasharray="3 4"/>
+    <circle cx="60" cy="59" r="2.4"/><circle cx="300" cy="59" r="2.4"/>
+    <path d="M111 31h8m-4-4v8m122 4h6m-3-3v6M77 100h5m-2.5-2.5v5m197-13h7m-3.5-3.5v7"/>
+  </g>
+  <use href="#pod" x="180" y="33"/>
+  <use href="#pod" x="139" y="81"/>
+  <use href="#pod" x="221" y="81"/>
+</svg>

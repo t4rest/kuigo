@@ -1,0 +1,41 @@
+#!/bin/sh
+# Offline demo and integration test fixture. Never invokes a real kubectl.
+set -eu
+if [ -n "${KUIGO_TEST_RECORD:-}" ]; then
+  printf '%s\n' "$*" >> "$KUIGO_TEST_RECORD"
+fi
+case "$1 $2" in
+  'config current-context') echo local-demo; exit ;;
+  'config view') echo demo; exit ;;
+  'get pods') shift 2 ;;
+  *) exit 1 ;;
+esac
+name=""
+case "$1" in
+  --context=*) ;;
+  *) name="$1"; shift ;;
+esac
+case "$1" in
+  --context=unknown) echo 'error: context "unknown" does not exist' >&2; exit 1 ;;
+  --context=*) ;;
+  *) exit 1 ;;
+esac
+shift
+[ "$1" = "-n" ] && [ "$3 $4" = "-o json" ] || exit 1
+case "$2" in
+  empty) echo '{"kind":"List","items":[]}'; exit ;;
+  denied) echo 'Error from server (Forbidden): private info' >&2; exit 1 ;;
+  broken) echo '{"items":'; exit ;;
+  slow) sleep 30; exit ;;
+esac
+pod() {
+  printf '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"%s","uid":"id-%s","namespace":"%s","creationTimestamp":"2026-10-20T12:34:00Z"},"spec":{"nodeName":"demo-node","containers":[{"name":"main","image":"%s:1.0"}]},"status":{"phase":"Running","podIP":"10.0.0.%s","containerStatuses":[{"name":"main","ready":%s,"restartCount":%s,"state":{%s}}]}}' "$1" "$1" "$2" "$1" "$3" "$4" "$5" "$6"
+}
+api() { pod api-01 "$1" 10 true 0 '"running":{}'; }
+worker() { pod worker-02 "$1" 11 false 3 '"waiting":{"reason":"CrashLoopBackOff"}'; }
+case "$name" in
+  api-01) api "$2" ;;
+  worker-02) worker "$2" ;;
+  '') printf '{"kind":"PodList","items":['; api "$2"; printf ','; worker "$2"; printf ']}' ;;
+  *) echo 'Error from server (NotFound)' >&2; exit 1 ;;
+esac

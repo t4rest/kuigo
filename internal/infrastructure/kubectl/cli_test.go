@@ -1,0 +1,98 @@
+package kubectl
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/pem"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/t4rest/kuigo/internal/modules/kubernetes"
+)
+
+// TestLocalCLI exercises real kubectl discovery, config resolution and JSON
+// printing using only an in-process API server and a disposable kubeconfig.
+func TestLocalCLI(t *testing.T) {
+	path := os.Getenv("KUIGO_TEST_KUBECTL")
+	if path == "" {
+		t.Skip("set KUIGO_TEST_KUBECTL to a local kubectl executable")
+	}
+	client, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pod = `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"web","namespace":"demo","uid":"123"},"spec":{"containers":[{"name":"ui","image":"web:1"}]},"status":{"phase":"Running"}}`
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected method %s", r.Method)
+			w.WriteHeader(405)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api":
+			fmt.Fprint(w, `{"kind":"APIVersions","versions":["v1"]}`)
+		case "/apis":
+			fmt.Fprint(w, `{"kind":"APIGroupList","groups":[]}`)
+		case "/api/v1":
+			fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"pods","singularName":"pod","namespaced":true,"kind":"Pod","verbs":["list","get"]}]}`)
+		case "/api/v1/namespaces/demo/pods":
+			fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[`+pod+`]}`)
+		case "/api/v1/namespaces/demo/pods/web":
+			fmt.Fprint(w, pod)
+		case "/api/v1/namespaces/empty/pods":
+			fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[]}`)
+		default:
+			t.Errorf("unexpected API request %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	home := t.TempDir()
+	config := filepath.Join(home, "config")
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	contents := fmt.Sprintf(`apiVersion: v1
+kind: Config
+current-context: local-demo
+clusters:
+- name: fixture
+  cluster:
+    server: %s
+    certificate-authority-data: %s
+contexts:
+- name: local-demo
+  context:
+    cluster: fixture
+    namespace: demo
+    user: sample
+users:
+- name: sample
+  user:
+    token: test
+`, server.URL, base64.StdEncoding.EncodeToString(ca))
+	if err := os.WriteFile(config, []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBECONFIG", config)
+	t.Setenv("HOME", home)
+	t.Setenv("KUBECTL_KUBERC", "false")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	table, err := kubernetes.List(ctx, client, kubernetes.Scope{})
+	if err != nil || len(table.Rows) != 1 || table.Namespace != "demo" || table.Context != "local-demo" {
+		t.Fatalf("list: %+v %v", table, err)
+	}
+	details, err := kubernetes.Inspect(ctx, client, table.Rows[0].Ref)
+	if err != nil || details.Name != "web" {
+		t.Fatalf("details: %+v %v", details, err)
+	}
+	empty, err := kubernetes.List(ctx, client, kubernetes.Scope{Context: "local-demo", Namespace: "empty"})
+	if err != nil || len(empty.Rows) != 0 {
+		t.Fatalf("empty: %+v %v", empty, err)
+	}
+}
