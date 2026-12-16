@@ -12,6 +12,8 @@ export interface Container {
 export interface Details {
     "context": string;
     "namespace": string;
+    "directory": string;
+    "resource": string;
     "name": string;
     "uid": string;
     "ready": number;
@@ -19,8 +21,14 @@ export interface Details {
     "status": string;
     "restarts": number;
     "created": number;
-    "node": string;
     "ip": string;
+    "type": string;
+    "ports": string;
+    "updated": number;
+    "available": number;
+    "roles": string;
+    "version": string;
+    "node": string;
     "containers": Container[] | null;
     "yaml": string;
 }
@@ -28,6 +36,8 @@ export interface Details {
 export interface Ref {
     "context": string;
     "namespace": string;
+    "directory": string;
+    "resource": string;
     "name": string;
     "uid": string;
 }
@@ -35,6 +45,8 @@ export interface Ref {
 export interface Row {
     "context": string;
     "namespace": string;
+    "directory": string;
+    "resource": string;
     "name": string;
     "uid": string;
     "ready": number;
@@ -42,10 +54,27 @@ export interface Row {
     "status": string;
     "restarts": number;
     "created": number;
+    "ip": string;
+    "type": string;
+    "ports": string;
+    "updated": number;
+    "available": number;
+    "roles": string;
+    "version": string;
+}
+
+export interface Scope {
+    "context": string;
+    "namespace": string;
+    "directory": string;
 }
 
 export interface Table {
     "context": string;
     "namespace": string;
+    "directory": string;
+    "resource": string;
     "rows": Row[] | null;
+    "format": string;
+    "output": string;
 }

@@ -5,10 +5,14 @@
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
-export function Cancel(runID: string): $CancellablePromise<void> {
-    return $Call.ByID(2995645288, runID);
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as kubernetes$0 from "../modules/kubernetes/models.js";
+
+export function Cancel(paneID: string, runID: string): $CancellablePromise<void> {
+    return $Call.ByID(2995645288, paneID, runID);
 }
 
-export function Start(paneID: string, runID: string, input: string): $CancellablePromise<void> {
-    return $Call.ByID(448256834, paneID, runID, input);
+export function Start(paneID: string, runID: string, input: string, scope: kubernetes$0.Scope): $CancellablePromise<void> {
+    return $Call.ByID(448256834, paneID, runID, input, scope);
 }

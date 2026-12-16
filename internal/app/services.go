@@ -13,16 +13,20 @@ import (
 type CommandService struct{ service *commands.Service }
 
 func NewCommandService(s *commands.Service) *CommandService { return &CommandService{service: s} }
-func (s *CommandService) Start(paneID, runID, input string) error {
-	return s.service.Start(paneID, runID, input)
+func (s *CommandService) Start(paneID, runID, input string, scope kubernetes.Scope) error {
+	return s.service.Start(paneID, runID, input, scope)
 }
-func (s *CommandService) Cancel(runID string) { s.service.Cancel(runID) }
+func (s *CommandService) Cancel(paneID, runID string) { s.service.Cancel(paneID, runID) }
 
 type ResourceService struct{ service *commands.Service }
 
 func NewResourceService(s *commands.Service) *ResourceService { return &ResourceService{service: s} }
 func (s *ResourceService) Inspect(ctx context.Context, ref kubernetes.Ref) (kubernetes.Details, error) {
 	return s.service.Inspect(ctx, ref)
+}
+
+func (s *ResourceService) Choices(ctx context.Context, scope kubernetes.Scope, field string) ([]string, error) {
+	return s.service.Choices(ctx, scope, field)
 }
 
 type SettingsService struct{ service *settings.Service }

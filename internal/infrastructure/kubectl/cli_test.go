@@ -1,6 +1,7 @@
 package kubectl
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/pem"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +43,14 @@ func TestLocalCLI(t *testing.T) {
 			fmt.Fprint(w, `{"kind":"APIGroupList","groups":[]}`)
 		case "/api/v1":
 			fmt.Fprint(w, `{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"pods","singularName":"pod","namespaced":true,"kind":"Pod","verbs":["list","get"]}]}`)
+		case "/api/v1/pods":
+			if r.URL.Query().Get("labelSelector") != "app=api" {
+				t.Errorf("selector missing: %s", r.URL)
+			}
+			staging := strings.NewReplacer("demo", "staging", "123", "456").Replace(pod)
+			fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[`+pod+","+staging+`]}`)
+		case "/api/v1/namespaces/staging/pods/web":
+			fmt.Fprint(w, strings.NewReplacer("demo", "staging", "123", "456").Replace(pod))
 		case "/api/v1/namespaces/demo/pods":
 			fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[`+pod+`]}`)
 		case "/api/v1/namespaces/demo/pods/web":
@@ -83,7 +93,7 @@ users:
 	t.Setenv("KUBECTL_KUBERC", "false")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	table, err := kubernetes.List(ctx, client, kubernetes.Scope{})
+	table, err := kubernetes.List(ctx, client, kubernetes.Query{Resource: "pods"})
 	if err != nil || len(table.Rows) != 1 || table.Namespace != "demo" || table.Context != "local-demo" {
 		t.Fatalf("list: %+v %v", table, err)
 	}
@@ -91,8 +101,27 @@ users:
 	if err != nil || details.Name != "web" {
 		t.Fatalf("details: %+v %v", details, err)
 	}
-	empty, err := kubernetes.List(ctx, client, kubernetes.Scope{Context: "local-demo", Namespace: "empty"})
+	empty, err := kubernetes.List(ctx, client, kubernetes.Query{Resource: "pods", Scope: kubernetes.Scope{Context: "local-demo", Namespace: "empty"}})
 	if err != nil || len(empty.Rows) != 0 {
 		t.Fatalf("empty: %+v %v", empty, err)
+	}
+	names, err := client.Contexts(ctx, home)
+	if err != nil || len(names) != 1 || names[0] != "local-demo" {
+		t.Fatalf("contexts: %q %v", names, err)
+	}
+	all, err := kubernetes.List(ctx, client, kubernetes.Query{Resource: "pods", Scope: kubernetes.Scope{Context: "local-demo", Namespace: "*"}, Selector: "app=api"})
+	if err != nil || len(all.Rows) != 2 || all.Rows[0].Name != all.Rows[1].Name {
+		t.Fatalf("all: %+v %v", all, err)
+	}
+	for _, index := range []int{1, 0, 1} {
+		row := all.Rows[index]
+		got, err := kubernetes.Inspect(ctx, client, row.Ref)
+		if err != nil || got.Ref != row.Ref {
+			t.Fatalf("inspection %+v %v", got, err)
+		}
+	}
+	unchanged, err := os.ReadFile(config)
+	if err != nil || !bytes.Equal(unchanged, []byte(contents)) {
+		t.Fatal("kubeconfig was modified")
 	}
 }

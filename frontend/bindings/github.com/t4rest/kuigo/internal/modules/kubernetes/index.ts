@@ -6,5 +6,6 @@ export type {
     Details,
     Ref,
     Row,
+    Scope,
     Table
 } from "./models.js";

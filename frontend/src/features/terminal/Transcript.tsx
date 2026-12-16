@@ -2,12 +2,12 @@ import { useEffect, useRef } from "react";
 import { Check, ChevronRight, CircleAlert, CircleSlash, LoaderCircle, RotateCw } from "lucide-react";
 import type { Row } from "../../api/commands";
 import { Button } from "../../components/ui/button";
-import { PodTable } from "../resources/PodTable";
+import { ResourceTable } from "../resources/ResourceTable";
 import type { Block } from "./useCommands";
 
 export interface Selection {
   block: string;
-  pod: Row;
+  row: Row;
 }
 
 interface Props {
@@ -43,9 +43,10 @@ export function Transcript({ blocks, selection, select, rerun, pending }: Props)
             onClick={() => rerun(input)}><RotateCw size={15} /></Button>
         </div>
         {result?.message && <p className="notice danger" role="alert">{result.message}</p>}
-        {result?.table && <PodTable table={result.table}
-          selected={selection?.block === id ? selection.pod.uid : undefined}
-          onSelect={pod => select({ block: id, pod })} />}
+        {result?.text && <pre className="command-output">{result.text}</pre>}
+        {result?.table && <ResourceTable table={result.table}
+          selected={selection?.block === id ? selection.row.uid : undefined}
+          onSelect={row => select({ block: id, row })} />}
       </article>
     ))}
   </div>;

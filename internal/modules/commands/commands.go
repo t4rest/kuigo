@@ -4,88 +4,57 @@ package commands
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/t4rest/kuigo/internal/modules/kubernetes"
 	"github.com/google/uuid"
+
+	"github.com/t4rest/kuigo/internal/modules/kubernetes"
+	"github.com/t4rest/kuigo/internal/modules/sessions"
 )
 
-var usage = errors.New("use kubectl get pods [--context NAME] [-n NAMESPACE]. This version supports read-only pod lists.")
-
-func parse(input string) (kubernetes.Scope, error) {
-	var scope kubernetes.Scope
-	args := strings.Fields(input)
-	if len(args) < 3 || args[0] != "kubectl" || args[1] != "get" || args[2] != "pods" {
-		return scope, usage
-	}
-	args = args[3:]
-	for len(args) > 0 {
-		flag, value, hasValue := strings.Cut(args[0], "=")
-		args = args[1:]
-		if !hasValue {
-			if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-				return scope, usage
-			}
-			value, args = args[0], args[1:]
-		}
-		switch flag {
-		case "--context":
-			if scope.Context != "" || !kubernetes.ValidContext(value) || strings.ContainsAny(value, ";&|`$<>()") {
-				return scope, usage
-			}
-			scope.Context = value
-		case "-n", "--namespace":
-			if scope.Namespace != "" || !kubernetes.ValidNamespace(value) {
-				return scope, usage
-			}
-			scope.Namespace = value
-		default:
-			return scope, usage
-		}
-	}
-	return scope, nil
-}
-
 type Result struct {
-	PaneID   string            `json:"paneID"`
-	RunID    string            `json:"runID"`
-	Sequence int               `json:"sequence"`
-	State    string            `json:"state"`
-	Message  string            `json:"message"`
-	Table    *kubernetes.Table `json:"table"`
+	Text      string            `json:"text"`
+	Directory string            `json:"directory"`
+	PaneID    string            `json:"paneID"`
+	RunID     string            `json:"runID"`
+	Sequence  int               `json:"sequence"`
+	State     string            `json:"state"`
+	Message   string            `json:"message"`
+	Table     *kubernetes.Table `json:"table"`
 }
 
 type OpenReader func(context.Context) (kubernetes.Reader, error)
+
+type key struct{ pane, run string }
 
 type Service struct {
 	open    OpenReader
 	emit    func(Result)
 	mu      sync.Mutex
 	closed  bool
-	active  map[string]context.CancelFunc
+	active  map[key]context.CancelFunc
 	workers sync.WaitGroup
 }
 
 func New(open OpenReader, emit func(Result)) *Service {
-	return &Service{open: open, emit: emit, active: make(map[string]context.CancelFunc)}
+	return &Service{open: open, emit: emit, active: make(map[key]context.CancelFunc)}
 }
 
 // Each accepted run sends one final event, including cancellation and errors.
 // Register before returning to the webview so Cancel can find the worker.
-func (s *Service) Start(paneID, runID, input string) error {
-	if paneID != "main" || runID == "" || len(runID) > 128 {
+func (s *Service) Start(paneID, runID, input string, scope kubernetes.Scope) error {
+	if paneID == "" || len(paneID) > 128 || runID == "" || len(runID) > 128 {
 		return errors.New("invalid command ID")
 	}
-	ctx, finish, err := s.begin(context.Background(), runID)
+	ctx, finish, err := s.begin(context.Background(), key{paneID, runID})
 	if err != nil {
 		return err
 	}
 	go func() {
 		defer finish()
 		result := Result{PaneID: paneID, RunID: runID, Sequence: 1, State: "success"}
-		table, err := s.execute(ctx, input)
+		err := s.execute(ctx, input, scope, &result)
 		switch {
 		case errors.Is(ctx.Err(), context.Canceled):
 			result.State = "cancelled"
@@ -93,28 +62,87 @@ func (s *Service) Start(paneID, runID, input string) error {
 			result.State, result.Message = "failed", "kubectl timed out. Check the connection and try again."
 		case err != nil:
 			result.State, result.Message = "failed", err.Error()
-		default:
-			result.Table = &table
+		}
+		if result.State != "success" {
+			result.Table, result.Text, result.Directory = nil, "", ""
 		}
 		s.emit(result)
 	}()
 	return nil
 }
 
-func (s *Service) execute(ctx context.Context, input string) (kubernetes.Table, error) {
-	scope, err := parse(input)
+func (s *Service) execute(ctx context.Context, input string, scope kubernetes.Scope, result *Result) error {
+	args, err := words(input)
 	if err != nil {
-		return kubernetes.Table{}, err
+		return err
+	}
+	if len(args) > 0 && (args[0] == "pwd" || args[0] == "cd") {
+		var path string
+		if args[0] == "cd" {
+			if len(args) > 2 {
+				return errors.New("use cd [DIRECTORY], quoting paths that contain spaces")
+			}
+			path = "~"
+			if len(args) == 2 {
+				path = args[1]
+			}
+		} else if len(args) != 1 {
+			return errors.New("use pwd without arguments")
+		}
+		dir, err := sessions.Directory(scope.Directory, path)
+		if err != nil {
+			return err
+		}
+		result.Text, result.Directory = dir, dir
+		return nil
+	}
+	query, err := parse(args, scope)
+	if err != nil {
+		return err
 	}
 	client, err := s.open(ctx)
 	if err != nil {
-		return kubernetes.Table{}, err
+		return err
 	}
-	return kubernetes.List(ctx, client, scope)
+	table, err := kubernetes.List(ctx, client, query)
+	if err != nil {
+		return err
+	}
+	result.Table = &table
+	return nil
+}
+
+// Choices reads only when a picker is opened. Users may also enter a
+// namespace manually if their role cannot list namespaces.
+func (s *Service) Choices(parent context.Context, scope kubernetes.Scope, field string) ([]string, error) {
+	ctx, finish, err := s.begin(parent, key{})
+	if err != nil {
+		return nil, err
+	}
+	defer finish()
+	client, err := s.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if field == "context" {
+		return client.Contexts(ctx, scope.Directory)
+	}
+	if field != "namespace" {
+		return nil, errors.New("unknown selector")
+	}
+	table, err := kubernetes.List(ctx, client, kubernetes.Query{Scope: scope, Resource: "namespaces"})
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(table.Rows))
+	for _, row := range table.Rows {
+		names = append(names, row.Name)
+	}
+	return names, nil
 }
 
 func (s *Service) Inspect(parent context.Context, ref kubernetes.Ref) (kubernetes.Details, error) {
-	ctx, finish, err := s.begin(parent, "")
+	ctx, finish, err := s.begin(parent, key{})
 	if err != nil {
 		return kubernetes.Details{}, err
 	}
@@ -126,17 +154,17 @@ func (s *Service) Inspect(parent context.Context, ref kubernetes.Ref) (kubernete
 	return kubernetes.Inspect(ctx, client, ref)
 }
 
-func (s *Service) begin(parent context.Context, id string) (context.Context, func(), error) {
+func (s *Service) begin(parent context.Context, id key) (context.Context, func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return nil, nil, errors.New("KuiGo is shutting down")
 	}
-	if id == "" {
+	if id.pane == "" {
 		// Detail requests are cancelled through the Wails call context.
-		id = "detail:" + uuid.NewString()
-	} else if strings.HasPrefix(id, "detail:") || s.active[id] != nil {
-		return nil, nil, errors.New("duplicate or reserved command ID")
+		id.run = uuid.NewString()
+	} else if s.active[id] != nil {
+		return nil, nil, errors.New("duplicate command ID")
 	}
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	s.active[id] = cancel
@@ -150,7 +178,8 @@ func (s *Service) begin(parent context.Context, id string) (context.Context, fun
 	}, nil
 }
 
-func (s *Service) Cancel(id string) {
+func (s *Service) Cancel(paneID, runID string) {
+	id := key{paneID, runID}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if cancel := s.active[id]; cancel != nil {

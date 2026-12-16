@@ -1,41 +1,79 @@
 #!/bin/sh
-# Offline demo and integration test fixture. Never invokes a real kubectl.
+# Offline demo and test fixture. Never invokes a real kubectl.
 set -eu
 if [ -n "${KUIGO_TEST_RECORD:-}" ]; then
   printf '%s\n' "$*" >> "$KUIGO_TEST_RECORD"
 fi
 case "$1 $2" in
   'config current-context') echo local-demo; exit ;;
+  'config get-contexts') printf 'local-demo\nminikube\n'; exit ;;
   'config view') echo demo; exit ;;
-  'get pods') shift 2 ;;
+  'get '*) resource=$2; shift 2 ;;
   *) exit 1 ;;
 esac
-name=""
-case "$1" in
-  --context=*) ;;
-  *) name="$1"; shift ;;
-esac
+name="" ns="" selector=""
+case "$1" in --context=*) ;; *) name="$1"; shift ;; esac
 case "$1" in
   --context=unknown) echo 'error: context "unknown" does not exist' >&2; exit 1 ;;
-  --context=*) ;;
+  --context=*) shift ;;
   *) exit 1 ;;
 esac
-shift
-[ "$1" = "-n" ] && [ "$3 $4" = "-o json" ] || exit 1
-case "$2" in
-  empty) echo '{"kind":"List","items":[]}'; exit ;;
+case "$1" in
+  -n) ns=$2; shift 2 ;;
+  -A) ns=all; shift ;;
+esac
+case "$1" in --selector=*) selector=${1#*=}; shift ;; esac
+[ "$*" = "-o json" ] || exit 1
+case "$ns" in
   denied) echo 'Error from server (Forbidden): private info' >&2; exit 1 ;;
   broken) echo '{"items":'; exit ;;
   slow) sleep 30; exit ;;
 esac
-pod() {
-  printf '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"%s","uid":"id-%s","namespace":"%s","creationTimestamp":"2026-10-20T12:34:00Z"},"spec":{"nodeName":"demo-node","containers":[{"name":"main","image":"%s:1.0"}]},"status":{"phase":"Running","podIP":"10.0.0.%s","containerStatuses":[{"name":"main","ready":%s,"restartCount":%s,"state":{%s}}]}}' "$1" "$1" "$2" "$1" "$3" "$4" "$5" "$6"
-}
-api() { pod api-01 "$1" 10 true 0 '"running":{}'; }
-worker() { pod worker-02 "$1" 11 false 3 '"waiting":{"reason":"CrashLoopBackOff"}'; }
-case "$name" in
-  api-01) api "$2" ;;
-  worker-02) worker "$2" ;;
-  '') printf '{"kind":"PodList","items":['; api "$2"; printf ','; worker "$2"; printf ']}' ;;
-  *) echo 'Error from server (NotFound)' >&2; exit 1 ;;
+case "$resource" in
+  nodes|namespaces) [ -z "$ns" ] || exit 1 ;;
+  *) [ -n "$ns" ] || exit 1 ;;
 esac
+# Print one matching resource or a comma-separated portion of a List.
+printed=""
+emit() {
+  if [ -n "$name" ] && [ "$name" != "$2" ]; then return; fi
+  if [ -n "$selector" ] && [ "$selector" != "app=$4" ]; then return; fi
+  printf '%s{"apiVersion":"%s","kind":"%s","metadata":{"name":"%s","uid":"%s-%s-%s","namespace":"%s","labels":{"app":"%s"},"creationTimestamp":"2026-10-20T12:34:00Z"},%s}' "$printed" "$version" "$1" "$2" "$1" "$2" "$3" "$3" "$4" "$5"
+  printed=","
+}
+namespaced() {
+  case "$resource" in
+    pods)
+      emit Pod api-01 "$1" api '"spec":{"nodeName":"demo-node","containers":[{"name":"main","image":"api-01:1.0"}]},"status":{"phase":"Running","podIP":"10.0.0.10","containerStatuses":[{"name":"main","ready":true,"restartCount":0,"state":{"running":{}}}]}'
+      emit Pod worker-02 "$1" worker '"spec":{"nodeName":"demo-node","containers":[{"name":"main","image":"worker-02:1.0"}]},"status":{"phase":"Running","podIP":"10.0.0.11","containerStatuses":[{"name":"main","ready":false,"restartCount":3,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}'
+      ;;
+    deployments)
+      version=apps/v1
+      emit Deployment api "$1" api '"spec":{"replicas":3},"status":{"readyReplicas":2,"updatedReplicas":3,"availableReplicas":2}' ;;
+    services)
+      emit Service api "$1" api '"spec":{"clusterIP":"10.96.0.24","type":"ClusterIP","ports":[{"port":443,"protocol":"TCP"}]}' ;;
+    *) exit 1 ;;
+  esac
+}
+version=v1
+if [ -z "$name" ]; then printf '{"kind":"List","items":['; fi
+case "$resource" in
+  namespaces)
+    for entry in demo staging kube-system empty; do
+      emit Namespace "$entry" "" "$entry" '"status":{"phase":"Active"}'
+    done ;;
+  nodes)
+    emit Node demo-node "" node '"status":{"nodeInfo":{"kubeletVersion":"v1.36.1"},"conditions":[{"type":"Ready","status":"True"}]}' ;;
+  *)
+    case "$ns" in
+      all) namespaced demo; namespaced staging ;;
+      empty) ;;
+      *) namespaced "$ns" ;;
+    esac ;;
+esac
+if [ -z "$name" ]; then
+  printf ']}'
+elif [ -z "$printed" ]; then
+  echo 'Error from server (NotFound)' >&2
+  exit 1
+fi

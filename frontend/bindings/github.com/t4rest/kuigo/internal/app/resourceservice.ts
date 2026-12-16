@@ -9,6 +9,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // @ts-ignore: Unused imports
 import * as kubernetes$0 from "../modules/kubernetes/models.js";
 
+export function Choices(scope: kubernetes$0.Scope, field: string): $CancellablePromise<string[] | null> {
+    return $Call.ByID(3532433881, scope, field);
+}
+
 export function Inspect(ref: kubernetes$0.Ref): $CancellablePromise<kubernetes$0.Details> {
     return $Call.ByID(1693167021, ref);
 }

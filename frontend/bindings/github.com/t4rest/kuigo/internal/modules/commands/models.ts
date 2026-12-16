@@ -6,6 +6,8 @@
 import * as kubernetes$0 from "../kubernetes/models.js";
 
 export interface Result {
+    "text": string;
+    "directory": string;
     "paneID": string;
     "runID": string;
     "sequence": number;

@@ -1,10 +1,10 @@
 # KuiGo rewrite plan
 
-**Status** — V0.1 is implemented. The remaining release check is a hands-on
+**Status** — V0.2 is implemented. The remaining release check is a hands-on
 run of the packaged app against a disposable cluster.
 
 Build alongside Kui so both apps can run against the same test cluster.
-In V0.1, users can type a command, inspect its result visually, and continue typing.
+The next milestone is V0.3 with watches, events, and logs.
 See the [architecture](architecture.md) for the source map and Go/Wails
 boundaries.
 
@@ -30,13 +30,13 @@ fixtures for the same scenarios in automated tests.
 
 ## V0.2 — Multiple sessions and more resources
 
-- [ ] Add tabs and splits with per-pane prompt, history, working directory,
+- [x] Add tabs and splits with per-pane prompt, history, working directory,
       context, and namespace. Copy history when splitting, then let it diverge.
       Add `clear`, `history`, rerun, completion, and the `k` alias.
-- [ ] Add context and namespace selectors, `-A`, label filters, named lookups,
+- [x] Add context and namespace selectors, `-A`, label filters, named lookups,
       and explicit JSON/YAML output. Cover namespaces, services, deployments,
       and nodes. Handle cluster-scoped resources without a namespace.
-- [ ] Verify two pods with the same name in different namespaces open the
+- [x] Verify two pods with the same name in different namespaces open the
       correct details after a tab switch. Check kubeconfig is unchanged.
 
 ## V0.3 — Watches, events, and logs
@@ -121,3 +121,21 @@ before redistributing any reused code or assets.
   settings created the SQLite database and logged a clean shutdown.
 - A manual check of the desktop layout and the complete workflow against a
   disposable Kubernetes cluster remains open.
+
+## V0.2 verification log
+
+- A clean source export passed `make setup`, `make bindings`, `make build`,
+  `make test`, `go test -race ./...`, `go vet ./...`, and `make package` on
+  Apple Silicon. The regenerated Wails bindings matched the committed files.
+- The 13 React tests include switching between same-named pods in different
+  namespaces, splitting in both directions, recalling commands, and closing
+  a pane while a command is pending.
+- `TestLocalCLI` used the installed `kubectl` with a local test API. It listed
+  contexts, applied a label filter across namespaces, and opened same-named
+  pods in alternating order. Each UID matched and the temporary kubeconfig
+  stayed byte-for-byte unchanged.
+- The 0.2.0 app passed ad hoc signature verification, created its settings
+  database in an isolated directory, and logged a clean shutdown.
+- The remaining hands-on check is to compare the two panes described in the
+  [README](../README.md#try-it) on a disposable cluster. Verify layout and
+  keyboard focus when switching tabs, selecting rows, and closing a split.

@@ -32,7 +32,7 @@ func TestListAndInspect(t *testing.T) {
 	client := fixture(t)
 	record := filepath.Join(t.TempDir(), "args")
 	t.Setenv("KUIGO_TEST_RECORD", record)
-	table, err := kubernetes.List(ctx, client, kubernetes.Scope{})
+	table, err := kubernetes.List(ctx, client, kubernetes.Query{Resource: "pods"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,10 +81,10 @@ func TestErrorsAndEmptyList(t *testing.T) {
 		t.Fatal("missing configured CLI unexpectedly fell back to PATH")
 	}
 	for _, tc := range []struct{ ctx, ns, want string }{
-		{"test", "empty", ""}, {"unknown", "demo", "context not found"}, {"test", "denied", "access denied"}, {"test", "broken", "invalid pod data"},
+		{"test", "empty", ""}, {"unknown", "demo", "context not found"}, {"test", "denied", "access denied"}, {"test", "broken", "invalid resource data"},
 	} {
 		t.Run(tc.ns, func(t *testing.T) {
-			table, err := kubernetes.List(t.Context(), client, kubernetes.Scope{Context: tc.ctx, Namespace: tc.ns})
+			table, err := kubernetes.List(t.Context(), client, kubernetes.Query{Resource: "pods", Scope: kubernetes.Scope{Context: tc.ctx, Namespace: tc.ns}})
 			if tc.want == "" {
 				if err != nil || table.Rows == nil || len(table.Rows) != 0 || table.Context != tc.ctx || table.Namespace != tc.ns {
 					t.Fatalf("%v %v", table, err)
@@ -101,7 +101,7 @@ func TestCancelChildProcess(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	_, err := client.Get(ctx, kubernetes.Scope{Context: "test", Namespace: "slow"}, "")
+	_, err := client.Get(ctx, kubernetes.Query{Resource: "pods", Scope: kubernetes.Scope{Context: "test", Namespace: "slow"}})
 	if !errors.Is(err, context.DeadlineExceeded) || time.Since(started) > 3*time.Second {
 		t.Fatalf("cancellation: %v after %s", err, time.Since(started))
 	}
@@ -112,5 +112,75 @@ func TestLimitedBuffer(t *testing.T) {
 	n, err := b.Write([]byte("12345678"))
 	if err != nil || !b.exceeded || n != 8 || b.buf.String() != "1234" {
 		t.Fatalf("%v %v", b, err)
+	}
+}
+
+func TestResourcesAndScopes(t *testing.T) {
+	client := fixture(t)
+	record := filepath.Join(t.TempDir(), "args")
+	t.Setenv("KUIGO_TEST_RECORD", record)
+	ctx := t.Context()
+	contexts, err := client.Contexts(ctx, "")
+	if err != nil || strings.Join(contexts, ",") != "local-demo,minikube" {
+		t.Fatalf("%v, %v", contexts, err)
+	}
+	for _, tc := range []struct {
+		resource string
+		check    func(kubernetes.Row) bool
+	}{
+		{"nodes", func(r kubernetes.Row) bool { return r.Status == "Ready" && r.Version == "v1.36.1" && r.Namespace == "" }},
+		{"namespaces", func(r kubernetes.Row) bool { return r.Status == "Active" && r.Namespace == "" }},
+		{"deployments", func(r kubernetes.Row) bool { return r.Ready == 2 && r.Total == 3 && r.Available == 2 && r.Updated == 3 }},
+		{"services", func(r kubernetes.Row) bool {
+			return r.IP == "10.96.0.24" && r.Type == "ClusterIP" && r.Ports == "443/TCP"
+		}},
+	} {
+		t.Run(tc.resource, func(t *testing.T) {
+			query := kubernetes.Query{Resource: tc.resource, Scope: kubernetes.Scope{Context: "minikube", Namespace: "demo"}}
+			table, err := kubernetes.List(ctx, client, query)
+			if err != nil || len(table.Rows) == 0 || !tc.check(table.Rows[0]) {
+				t.Fatalf("list %+v %v", table, err)
+			}
+			details, err := kubernetes.Inspect(ctx, client, table.Rows[0].Ref)
+			if err != nil || details.Row != table.Rows[0] || !strings.Contains(details.YAML, "kind: ") {
+				t.Fatalf("details %+v %v", details, err)
+			}
+		})
+	}
+	query := kubernetes.Query{Resource: "pods", Selector: "app=api", Scope: kubernetes.Scope{Context: "local-demo", Namespace: "*"}}
+	table, err := kubernetes.List(ctx, client, query)
+	if err != nil || len(table.Rows) != 2 {
+		t.Fatalf("list: %+v %v", table, err)
+	}
+	a, b := table.Rows[0], table.Rows[1]
+	if a.Name != b.Name || a.Namespace != "demo" || b.Namespace != "staging" || a.UID == b.UID {
+		t.Fatalf("bad identity: %+v", table)
+	}
+	details, err := kubernetes.Inspect(ctx, client, b.Ref)
+	if err != nil || details.Row != b || !strings.Contains(details.YAML, "namespace: staging") {
+		t.Fatalf("%+v %v", details, err)
+	}
+	args, err := os.ReadFile(record)
+	if err != nil || !strings.Contains(string(args), "get pods --context=local-demo -A --selector=app=api -o json") || !strings.Contains(string(args), "get pods api-01 --context=local-demo -n staging -o json") {
+		t.Fatalf("arguments: %s %v", args, err)
+	}
+	for _, line := range strings.Split(string(args), "\n") {
+		if (strings.HasPrefix(line, "get namespaces") || strings.HasPrefix(line, "get nodes")) && strings.Contains(line, " -n ") {
+			t.Errorf("cluster query used namespace: %s", line)
+		}
+		if strings.HasPrefix(line, "config ") && line != "config get-contexts -o name" {
+			t.Errorf("unexpected config command %s", line)
+		}
+	}
+}
+
+func TestFormattedNamedLookup(t *testing.T) {
+	client := fixture(t)
+	for format, fragment := range map[string]string{"json": "\"kind\": \"Service\"", "yaml": "kind: Service"} {
+		q := kubernetes.Query{Scope: kubernetes.Scope{Context: "test", Namespace: "demo"}, Resource: "services", Name: "api", Format: format}
+		table, err := kubernetes.List(t.Context(), client, q)
+		if err != nil || len(table.Rows) != 0 || table.Format != format || !strings.Contains(table.Output, fragment) {
+			t.Fatalf("%+v %v", table, err)
+		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/t4rest/kuigo/internal/modules/kubernetes"
+	"github.com/t4rest/kuigo/internal/modules/sessions"
 )
 
 type Client struct{ path string }
@@ -41,9 +42,9 @@ func executable(path string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
 }
 
-func (c *Client) Resolve(ctx context.Context, scope kubernetes.Scope) (kubernetes.Scope, error) {
+func (c *Client) Resolve(ctx context.Context, scope kubernetes.Query) (kubernetes.Query, error) {
 	if scope.Context == "" {
-		data, err := c.run(ctx, "config", "current-context")
+		data, err := c.run(ctx, scope.Directory, "config", "current-context")
 		if err != nil {
 			return scope, err
 		}
@@ -52,8 +53,8 @@ func (c *Client) Resolve(ctx context.Context, scope kubernetes.Scope) (kubernete
 			return scope, errors.New("no current Kubernetes context. Specify --context or configure kubectl.")
 		}
 	}
-	if scope.Namespace == "" {
-		data, err := c.run(ctx, "config", "view", "--minify", "--context="+scope.Context, "-o", "jsonpath={.contexts[0].context.namespace}")
+	if scope.Namespace == "" && !kubernetes.ClusterScoped(scope.Resource) {
+		data, err := c.run(ctx, scope.Directory, "config", "view", "--minify", "--context="+scope.Context, "-o", "jsonpath={.contexts[0].context.namespace}")
 		if err != nil {
 			return scope, err
 		}
@@ -65,12 +66,37 @@ func (c *Client) Resolve(ctx context.Context, scope kubernetes.Scope) (kubernete
 	return scope, nil
 }
 
-func (c *Client) Get(ctx context.Context, scope kubernetes.Scope, name string) ([]byte, error) {
-	args := []string{"get", "pods"}
-	if name != "" {
-		args = append(args, name)
+func (c *Client) Contexts(ctx context.Context, dir string) ([]string, error) {
+	data, err := c.run(ctx, dir, "config", "get-contexts", "-o", "name")
+	if err != nil {
+		return nil, err
 	}
-	return c.run(ctx, append(args, "--context="+scope.Context, "-n", scope.Namespace, "-o", "json")...)
+	var contexts []string
+	for _, name := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if kubernetes.ValidContext(name) {
+			contexts = append(contexts, name)
+		}
+	}
+	return contexts, nil
+}
+
+func (c *Client) Get(ctx context.Context, q kubernetes.Query) ([]byte, error) {
+	args := []string{"get", q.Resource}
+	if q.Name != "" {
+		args = append(args, q.Name)
+	}
+	args = append(args, "--context="+q.Context)
+	if !kubernetes.ClusterScoped(q.Resource) {
+		if q.Namespace == kubernetes.AllNamespaces {
+			args = append(args, "-A")
+		} else {
+			args = append(args, "-n", q.Namespace)
+		}
+	}
+	if q.Selector != "" {
+		args = append(args, "--selector="+q.Selector)
+	}
+	return c.run(ctx, q.Directory, append(args, "-o", "json")...)
 }
 
 type limitedBuffer struct {
@@ -89,8 +115,13 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
+func (c *Client) run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	directory, err := sessions.Directory(dir, "")
+	if err != nil {
+		return nil, err
+	}
 	cmd := exec.CommandContext(ctx, c.path, args...)
+	cmd.Dir = directory
 	// macOS process groups also cover credential helpers spawned by kubectl.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -103,7 +134,7 @@ func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd.WaitDelay = 2 * time.Second
 	stdout, stderr := limitedBuffer{limit: 32 << 20}, limitedBuffer{limit: 64 << 10}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -111,7 +142,7 @@ func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 		return nil, commandError(stderr.buf.String())
 	}
 	if stdout.exceeded {
-		return nil, errors.New("pod data exceeded 32 MiB. Try a smaller namespace.")
+		return nil, errors.New("resource data exceeded 32 MiB. Narrow the query.")
 	}
 	return stdout.buf.Bytes(), nil
 }
@@ -121,13 +152,13 @@ func commandError(stderr string) error {
 	msg := strings.ToLower(stderr)
 	switch {
 	case strings.Contains(msg, "forbidden"):
-		return errors.New("access denied. Check permission to read pods in this namespace.")
+		return errors.New("access denied. Check permissions for this resource.")
 	case strings.Contains(msg, "unauthorized"), strings.Contains(msg, "logged in"), strings.Contains(msg, "getting credentials"):
 		return errors.New("authentication failed. Refresh your kubectl credentials and try again.")
 	case strings.Contains(msg, "context") && (strings.Contains(msg, "not exist") || strings.Contains(msg, "not found") || strings.Contains(msg, "not set") || strings.Contains(msg, "no context") || strings.Contains(msg, "cannot locate")):
 		return errors.New("Kubernetes context not found. Check --context and your kubeconfig.")
 	case strings.Contains(msg, "notfound"), strings.Contains(msg, "not found"):
-		return errors.New("resource not found. Refresh the pod list and try again.")
+		return errors.New("resource not found. Refresh the list and try again.")
 	case strings.Contains(msg, "connection"), strings.Contains(msg, "timeout"), strings.Contains(msg, "no such host"), strings.Contains(msg, "unable to connect"):
 		return errors.New("cannot reach the Kubernetes API. Check your connection and context.")
 	default:

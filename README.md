@@ -1,32 +1,37 @@
 # KuiGo
 
-KuiGo turns `kubectl get pods` into a sortable table in a native macOS
-window. Select a pod to inspect its status, containers, and YAML alongside
-the original command. Press **Esc** to return to the prompt without losing
-your place.
+KuiGo is a graphical Kubernetes terminal for macOS. Type a familiar
+`kubectl get` command, sort the result, and select a row to inspect the
+resource and its YAML. Open another pane to compare two namespaces or
+clusters without losing the first result.
 
 KuiGo was inspired by [Kui](https://github.com/kubernetes-retired/kui)
 and its approach to combining a command line with interactive results.
 This implementation uses Go, Wails v3, React, and TypeScript.
 
-## What works in V0.1
+## What works in V0.2
 
-- List pods in the current context or specify a context and namespace.
-- Sort by name, readiness, status, restart count, or age.
-- Inspect a pod with a click or **Enter**. If the pod has been replaced,
-  KuiGo asks you to refresh the list.
-- Cancel a running command with **Ctrl+C**, recall the last command with
-  **↑** at an empty prompt, or rerun a previous result.
-- Choose a light or dark theme and configure the path to `kubectl`.
+- Open tabs and split a terminal to the right or below. Each pane has an
+  independent prompt, command history, working directory, and selection.
+- Pick a context and namespace per pane. Open a picker to load available
+  names, or type a name directly and press Enter. Switching contexts resets
+  the namespace to the new context's default.
+- List and inspect pods, services, deployments, namespaces, and nodes.
+  View container status for pods. Every row retains its original context,
+  namespace, resource type, name, and UID.
+- Use `k` as shorthand for `kubectl`. Get a named resource, filter with
+  `-l`, list across namespaces with `-A`, or request `-o json` or `-o yaml`.
+- Change the theme and executable path in Settings.
 
-V0.1 is read-only. The prompt accepts the pod-list commands below. Shell
-commands, watches, logs, and resource changes are planned for later releases.
+The prompt supports read-only Kubernetes queries and the local commands
+`pwd`, `cd`, `history [count]`, and `clear`. Shell execution, watches,
+logs, and resource changes are planned for later releases.
 
 ## Build and run
 
 Use macOS 13 or later with Xcode Command Line Tools, Go 1.26+, Node.js 22.12+
 or a compatible newer release, and npm. For live data, install `kubectl` and
-configure access to a cluster where you can list and get pods.
+configure access to a cluster where you can read the resources you need.
 
 ```sh
 git clone https://github.com/t4rest/kuigo.git
@@ -42,27 +47,50 @@ path printed by `command -v kubectl`.
 
 ## Try it
 
-Type one of these commands in KuiGo. Replace `demo` and `minikube` with
-your own namespace and context.
+For an offline session, run `make demo` from the repository. It opens the
+app with a local fixture and temporary preferences. In the demo, try these
+commands in KuiGo.
 
 ```sh
 kubectl get pods
-kubectl get pods -n demo
-kubectl get pods --context minikube -n demo
+k get pods -A -l app=api
+k get pod api-01 -n staging -o yaml
+k get deployments --context minikube -n demo
+k get service/api -n demo -o json
+k get namespaces
+k get nodes
 ```
 
-**Without a cluster**, run `make demo` from the repository. This launches
-a separate session with a local fixture and temporary preferences. Try
-`kubectl get pods` to see two sample pods, `kubectl get pods -n empty` for
-an empty result, or `kubectl get pods -n slow` to test cancellation.
+To compare pods, run `k get pods -n demo`, select **api-01**, split right,
+and run `k get pods -n staging`. Open **api-01** in the new pane. The names
+match, but each inspector shows its own namespace and UID. Use
+`k get pods -n empty` for an empty result or `k get pods -n slow` to try
+cancellation.
+
+A split inherits history, directory, and scope once. New commands and changes
+stay in that pane. `clear` clears the display. The eraser button clears both
+the display and the pane's recall history. The rerun button submits the
+original command text with the pane's current defaults.
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘T | New tab |
+| ⌘[ / ⌘] | Previous or next tab |
+| ⌘D / ⌘⇧D | Split right or below |
+| ⌘L | Focus the active prompt |
+| ↑ / ↓ | Browse history and return to your draft |
+| Tab | Complete a command, resource, flag, format, or previously listed name |
+| Ctrl+C | Cancel the active command or clear the input |
+| Esc | Close details and return to the prompt |
 
 ## Local data
 
 KuiGo uses your local `kubectl` and reads its current context and namespace.
 Command flags apply to one run and leave kubeconfig unchanged. The app keeps
-up to 50 command blocks in memory. It stores the theme and executable path
-in `~/Library/Application Support/KuiGo/kuigo.db` and writes lifecycle logs
-to `~/Library/Logs/KuiGo/app.log`. Pod manifests may contain sensitive values.
+up to 50 command blocks and 100 history entries per pane in memory. It stores
+the theme and executable path in `~/Library/Application Support/KuiGo/kuigo.db`
+and writes lifecycle logs to `~/Library/Logs/KuiGo/app.log`.
+Resource manifests may contain sensitive values.
 Review them before sharing.
 
 ## Development
