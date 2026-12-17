@@ -81,6 +81,9 @@ func (c *Client) Contexts(ctx context.Context, dir string) ([]string, error) {
 }
 
 func (c *Client) Get(ctx context.Context, q kubernetes.Query) ([]byte, error) {
+	if q.Watch {
+		return c.run(ctx, q.Directory, "get", "--raw="+podURL(q, ""), "--context="+q.Context)
+	}
 	args := []string{"get", q.Resource}
 	if q.Name != "" {
 		args = append(args, q.Name)
@@ -115,7 +118,7 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (c *Client) run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+func (c *Client) command(ctx context.Context, dir string, args ...string) (*exec.Cmd, error) {
 	directory, err := sessions.Directory(dir, "")
 	if err != nil {
 		return nil, err
@@ -132,6 +135,14 @@ func (c *Client) run(ctx context.Context, dir string, args ...string) ([]byte, e
 		return err
 	}
 	cmd.WaitDelay = 2 * time.Second
+	return cmd, nil
+}
+
+func (c *Client) run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd, err := c.command(ctx, dir, args...)
+	if err != nil {
+		return nil, err
+	}
 	stdout, stderr := limitedBuffer{limit: 32 << 20}, limitedBuffer{limit: 64 << 10}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
@@ -159,8 +170,14 @@ func commandError(stderr string) error {
 		return errors.New("Kubernetes context not found. Check --context and your kubeconfig.")
 	case strings.Contains(msg, "notfound"), strings.Contains(msg, "not found"):
 		return errors.New("resource not found. Refresh the list and try again.")
-	case strings.Contains(msg, "connection"), strings.Contains(msg, "timeout"), strings.Contains(msg, "no such host"), strings.Contains(msg, "unable to connect"):
-		return errors.New("cannot reach the Kubernetes API. Check your connection and context.")
+	case strings.Contains(msg, "previous terminated container"), strings.Contains(msg, "previous container"):
+		return errors.New("previous container logs are unavailable")
+	case strings.Contains(msg, "is waiting to start"):
+		return errors.New("container is waiting to start")
+	case strings.Contains(msg, "too old resource version"), strings.Contains(msg, "resourceexpired"), strings.Contains(msg, "serviceunavailable"):
+		return kubernetes.ErrDisconnected
+	case strings.Contains(msg, "unexpected eof"), strings.Contains(msg, "stream error"), strings.Contains(msg, "connection"), strings.Contains(msg, "timeout"), strings.Contains(msg, "no such host"), strings.Contains(msg, "unable to connect"):
+		return kubernetes.ErrDisconnected
 	default:
 		return errors.New("kubectl failed. Check the executable, kubeconfig and credentials in your terminal.")
 	}

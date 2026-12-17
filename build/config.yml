@@ -3,7 +3,7 @@ info:
   productName: KuiGo
   productIdentifier: io.github.t4rest.kuigo
   description: A graphical Kubernetes terminal
-  version: 0.2.0
+  version: 0.3.0
 
 dev_mode:
   root_path: .

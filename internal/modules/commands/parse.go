@@ -3,12 +3,13 @@ package commands
 import (
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/t4rest/kuigo/internal/modules/kubernetes"
 )
 
-var usage = errors.New("use kubectl get RESOURCE [NAME] [--context NAME] [-n NAMESPACE | -A] [-l SELECTOR] [-o json|yaml]")
+var usage = errors.New("use kubectl get RESOURCE [NAME] [--context NAME] [-n NAMESPACE | -A] [-l SELECTOR] [-o json|yaml | -w] or kubectl logs POD [-c CONTAINER] [-p | -f] [--tail=N]")
 
 var resources = map[string]string{
 	"pods": "pods", "po": "pods", "pod": "pods",
@@ -61,6 +62,8 @@ func parse(args []string, defaults kubernetes.Scope) (kubernetes.Query, error) {
 		return q, usage
 	}
 	var positional []string
+	var logs kubernetes.LogOptions
+	var tailSet bool
 	for args = args[1:]; len(args) > 0; {
 		arg := args[0]
 		args = args[1:]
@@ -68,7 +71,26 @@ func parse(args []string, defaults kubernetes.Scope) (kubernetes.Query, error) {
 			positional = append(positional, arg)
 			continue
 		}
-		if arg == "-A" || arg == "--all-namespaces" {
+		switch arg {
+		case "-w", "--watch":
+			if q.Watch {
+				return q, usage
+			}
+			q.Watch = true
+			continue
+		case "-p", "--previous":
+			if logs.Previous {
+				return q, usage
+			}
+			logs.Previous = true
+			continue
+		case "-f", "--follow":
+			if logs.Follow {
+				return q, usage
+			}
+			logs.Follow = true
+			continue
+		case "-A", "--all-namespaces":
 			if q.Namespace != "" {
 				return q, usage
 			}
@@ -83,6 +105,17 @@ func parse(args []string, defaults kubernetes.Scope) (kubernetes.Query, error) {
 			value, args = args[0], args[1:]
 		}
 		switch flag {
+		case "-c", "--container":
+			if logs.Container != "" || !kubernetes.ValidNamespace(value) {
+				return q, usage
+			}
+			logs.Container = value
+		case "--tail":
+			n, err := strconv.Atoi(value)
+			if tailSet || err != nil || n < 1 || n > 10000 {
+				return q, usage
+			}
+			logs.Tail, tailSet = n, true
 		case "--context":
 			if q.Context != "" || !kubernetes.ValidContext(value) || strings.ContainsAny(value, ";&|`$<>()") {
 				return q, usage
@@ -107,6 +140,19 @@ func parse(args []string, defaults kubernetes.Scope) (kubernetes.Query, error) {
 			return q, usage
 		}
 	}
+	if len(positional) == 2 && positional[0] == "logs" {
+		if q.Watch || q.Selector != "" || q.Format != "" || logs.Previous && logs.Follow {
+			return q, usage
+		}
+		q.Logs = &logs
+		name := strings.TrimPrefix(positional[1], "pod/")
+		if !kubernetes.ValidName(name) {
+			return q, usage
+		}
+		positional = []string{"get", "pods", name}
+	} else if logs != (kubernetes.LogOptions{}) {
+		return q, usage
+	}
 	if len(positional) < 2 || len(positional) > 3 || positional[0] != "get" {
 		return q, usage
 	}
@@ -114,6 +160,9 @@ func parse(args []string, defaults kubernetes.Scope) (kubernetes.Query, error) {
 	q.Resource = resources[kind]
 	if q.Resource == "" {
 		return q, errors.New("choose pods, services, deployments, namespaces or nodes")
+	}
+	if q.Watch && (q.Resource != "pods" || q.Format != "") {
+		return q, errors.New("watch supports pod tables only. Try k get pods -w")
 	}
 	if len(positional) == 3 {
 		if joined {

@@ -4,9 +4,10 @@ import { Box, X } from "lucide-react";
 import { inspect, type Ref } from "../../api/commands";
 import { errorMessage } from "../../api/settings";
 import { Button } from "../../components/ui/button";
+import { PodLogs, ResourceEvents, type LogControl } from "./Activity";
 import { age, ResourceStatus } from "./ResourceTable";
 
-export function Sidecar({ row, close }: { row: Ref; close: () => void }) {
+export function Sidecar({ row, close, paneID, stopLogs }: LogControl & { row: Ref; close: () => void }) {
   const [view, setView] = useState("Summary");
   const { data, error, isPending } = useQuery({
     queryKey: ["inspect", row.context, row.namespace, row.resource, row.name, row.uid, row.directory],
@@ -31,11 +32,14 @@ export function Sidecar({ row, close }: { row: Ref; close: () => void }) {
     {error && <p className="notice danger" role="alert">{errorMessage(error)}</p>}
     {data && <>
       <nav className="views" aria-label="Detail views">
-        {(pod ? ["Summary", "Containers", "YAML"] : ["Summary", "YAML"]).map(name =>
+        {(pod ? ["Summary", "Containers", "Events", "Logs", "YAML"] : ["Summary", "Events", "YAML"]).map(name =>
           <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name}</button>
         )}
       </nav>
-      <div className="detail-body">
+      <div className="detail-body" key={view}>
+        {view === "Events" && <ResourceEvents row={row} />}
+        {view === "Logs" && <PodLogs row={row} paneID={paneID} stopLogs={stopLogs}
+          containers={data.containers?.map(container => container.name) ?? []} />}
         {view === "Summary" && <dl>
           {data.status && <><dt>Status</dt><dd><ResourceStatus status={data.status} /></dd></>}
           {(pod || row.resource === "deployments") && <><dt>Ready</dt><dd>{data.ready}/{data.total}</dd></>}

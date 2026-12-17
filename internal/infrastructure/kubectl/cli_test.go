@@ -52,7 +52,27 @@ func TestLocalCLI(t *testing.T) {
 		case "/api/v1/namespaces/staging/pods/web":
 			fmt.Fprint(w, strings.NewReplacer("demo", "staging", "123", "456").Replace(pod))
 		case "/api/v1/namespaces/demo/pods":
-			fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","items":[`+pod+`]}`)
+			if r.URL.Query().Get("watch") == "true" {
+				if r.URL.Query().Get("resourceVersion") != "42" || r.URL.Query().Get("labelSelector") != "app=api" {
+					t.Errorf("wrong watch query: %s", r.URL)
+				}
+				fmt.Fprintln(w, `{"type":"DELETED","object":`+pod+`}`)
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+				return
+			}
+			fmt.Fprint(w, `{"kind":"PodList","apiVersion":"v1","metadata":{"resourceVersion":"42"},"items":[`+pod+`]}`)
+		case "/api/v1/namespaces/demo/events":
+			if r.URL.Query().Get("fieldSelector") != "involvedObject.uid=123" {
+				t.Errorf("unexpected event query %s", r.URL)
+			}
+			fmt.Fprint(w, `{"kind":"EventList","items":[{"involvedObject":{"uid":"123"},"reason":"Started"},{"involvedObject":{"uid":"456"},"reason":"Unrelated"}]}`)
+		case "/api/v1/namespaces/demo/pods/web/log":
+			if r.URL.Query().Get("container") != "ui" || r.URL.Query().Get("previous") != "true" || r.URL.Query().Get("tailLines") != "200" {
+				t.Errorf("unexpected log query %s", r.URL)
+			}
+			w.Header().Set("Content-Type", "text/plain")
+			fmt.Fprintln(w, "2026-12-16T12:00:00Z hello")
 		case "/api/v1/namespaces/demo/pods/web":
 			fmt.Fprint(w, pod)
 		case "/api/v1/namespaces/empty/pods":
@@ -119,6 +139,30 @@ users:
 		if err != nil || got.Ref != row.Ref {
 			t.Fatalf("inspection %+v %v", got, err)
 		}
+	}
+	events, err := kubernetes.ListEvents(ctx, client, details.Ref)
+	if err != nil || len(events) != 1 || events[0].Reason != "Started" {
+		t.Fatalf("events %v %v", events, err)
+	}
+	query := kubernetes.Query{Scope: details.Scope, Resource: "pods", Name: "web", Logs: &kubernetes.LogOptions{Previous: true}}
+	var logs string
+	err = kubernetes.Live(ctx, client, query, details.UID, func(u kubernetes.Update) { logs = u.Text })
+	if err != nil || !strings.Contains(logs, "hello") {
+		t.Fatalf("logs %s %v", logs, err)
+	}
+	watching, stop := context.WithTimeout(ctx, 4*time.Second)
+	defer stop()
+	var sizes []int
+	err = kubernetes.Live(watching, client, kubernetes.Query{Scope: details.Scope, Resource: "pods", Selector: "app=api", Watch: true}, "", func(u kubernetes.Update) {
+		if u.Table != nil {
+			sizes = append(sizes, len(u.Table.Rows))
+			if len(u.Table.Rows) == 0 {
+				stop()
+			}
+		}
+	})
+	if err != context.Canceled || fmt.Sprint(sizes) != "[1 0]" {
+		t.Fatalf("watch %v %v", sizes, err)
 	}
 	unchanged, err := os.ReadFile(config)
 	if err != nil || !bytes.Equal(unchanged, []byte(contents)) {

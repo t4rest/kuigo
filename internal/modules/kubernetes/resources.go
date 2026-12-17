@@ -27,6 +27,8 @@ type Scope struct {
 type Query struct {
 	Scope
 	Resource, Name, Selector, Format string
+	Watch                            bool
+	Logs                             *LogOptions
 }
 
 type Ref struct {
@@ -76,6 +78,7 @@ type Details struct {
 }
 
 type Reader interface {
+	LiveReader
 	Resolve(context.Context, Query) (Query, error)
 	Get(context.Context, Query) ([]byte, error)
 	Contexts(context.Context, string) ([]string, error)
@@ -115,21 +118,30 @@ func (q Query) validScope() bool {
 	return ValidNamespace(q.Namespace) || (q.Namespace == AllNamespaces && q.Name == "")
 }
 
-func List(ctx context.Context, client Reader, q Query) (Table, error) {
+func resolve(ctx context.Context, client Reader, q Query) (Query, error) {
 	kind := kinds[q.Resource]
 	if kind == "" || (q.Name != "" && !ValidName(q.Name)) {
-		return Table{}, errors.New("invalid resource or name")
+		return Query{}, errors.New("invalid resource or name")
 	}
 	if ClusterScoped(q.Resource) {
 		q.Namespace = ""
 	}
 	q, err := client.Resolve(ctx, q)
 	if err != nil {
-		return Table{}, err
+		return Query{}, err
 	}
 	if !q.validScope() {
-		return Table{}, errors.New("invalid Kubernetes context or namespace")
+		return Query{}, errors.New("invalid Kubernetes context or namespace")
 	}
+	return q, nil
+}
+
+func List(ctx context.Context, client Reader, q Query) (Table, error) {
+	q, err := resolve(ctx, client, q)
+	if err != nil {
+		return Table{}, err
+	}
+	kind := kinds[q.Resource]
 	data, err := client.Get(ctx, q)
 	if err != nil {
 		return Table{}, err

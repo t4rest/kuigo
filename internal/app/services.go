@@ -29,6 +29,14 @@ func (s *ResourceService) Choices(ctx context.Context, scope kubernetes.Scope, f
 	return s.service.Choices(ctx, scope, field)
 }
 
+func (s *ResourceService) ListEvents(ctx context.Context, ref kubernetes.Ref) ([]kubernetes.Event, error) {
+	return s.service.ListEvents(ctx, ref)
+}
+
+func (s *ResourceService) StartLogs(paneID, runID string, ref kubernetes.Ref, opts kubernetes.LogOptions) error {
+	return s.service.StartLogs(paneID, runID, ref, opts)
+}
+
 type SettingsService struct{ service *settings.Service }
 
 func NewSettingsService(s *settings.Service) *SettingsService { return &SettingsService{service: s} }

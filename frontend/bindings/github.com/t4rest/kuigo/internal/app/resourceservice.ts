@@ -16,3 +16,11 @@ export function Choices(scope: kubernetes$0.Scope, field: string): $CancellableP
 export function Inspect(ref: kubernetes$0.Ref): $CancellablePromise<kubernetes$0.Details> {
     return $Call.ByID(1693167021, ref);
 }
+
+export function ListEvents(ref: kubernetes$0.Ref): $CancellablePromise<kubernetes$0.Event[] | null> {
+    return $Call.ByID(2585279998, ref);
+}
+
+export function StartLogs(paneID: string, runID: string, ref: kubernetes$0.Ref, opts: kubernetes$0.LogOptions): $CancellablePromise<void> {
+    return $Call.ByID(2711815674, paneID, runID, ref, opts);
+}

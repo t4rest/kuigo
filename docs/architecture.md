@@ -16,8 +16,8 @@ The source map below points to the reference revision used for the rewrite.
 
 ## Kui source map
 
-V0.2 implements multiple panes and read-only resource inspection. Interactive
-shells and live watches remain future milestones.
+V0.3 supports multiple panes, read-only resource inspection, live pod
+watches, resource events, and pod logs. Interactive shells are planned for V0.4.
 
 | Kui source | Proposed destination in `kuigo/` |
 | --- | --- |
@@ -65,15 +65,31 @@ workflows can be tested early. Keep command execution behind an adapter.
 Consider a direct Go Kubernetes client if watch reliability or measured
 latency warrants it.
 
+## Streaming and resource identity
+
+A pod watch uses `kubectl get --raw` with a fixed core API path. KuiGo
+constructs the path and encodes the selectors. First it reads a PodList,
+then watches from the list's resource version. On a dropped connection or
+expired version, KuiGo keeps the last table visible, backs off from one to
+16 seconds, and relists the original scope. UID checks keep a delayed
+deletion from removing a new pod with the same name.
+
+The Events view filters on `involvedObject.uid`. The Logs view and `k logs`
+check the pod UID and container before reading. Follow requests resume
+using the last timestamp and skip previously seen records at that timestamp.
+The client keeps 64 KiB of recent output per run. Snapshot updates are
+batched at 100 ms intervals. Each stream record is limited to 4 MiB.
+
 ## Execution and storage boundaries
 
-- **Lifecycle.** Each Kubernetes request has a 45-second deadline. Settings calls
+- **Lifecycle.** One-shot requests have a 45-second deadline. Watches and follows run until stopped or a terminal error occurs. Settings calls
   have a ten-second deadline. Ctrl+C cancels the active command. Closing
   details cancels its query. App shutdown cancels and waits for all workers.
-- **Events.** Subscribe before starting a command. Each accepted run emits one
-  `command:result` event with pane ID, run ID, sequence, final state, and
-  a table, formatted output, local text, or an error. Ignore stale run IDs.
-  Keep at most 50 blocks per pane and reject CLI output larger than 32 MiB.
+- **Events.** Subscribe before starting a command. Each run sends zero or more
+  `command:result` updates followed by a final result. The UI routes each
+  snapshot by pane and run ID and drops stale sequence numbers. Closing a
+  pane cancels its requests and removes its subscriptions. Keep at most 50
+  blocks per pane and reject one-shot CLI output larger than 32 MiB.
 - **Execution.** Construct arguments from the supported command grammar.
   Invoke the executable directly and never retry a failed command through a
   shell. Parse resource data as JSON. Validate the kind, name and namespace

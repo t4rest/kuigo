@@ -12,6 +12,8 @@ vi.mock("../api/commands", () => ({
   onResult: vi.fn(),
   choices: vi.fn(),
   inspect: vi.fn(),
+  startLogs: vi.fn(),
+  listEvents: vi.fn(),
 }));
 vi.mock("../api/settings", () => ({
   getSettings: vi.fn(),
@@ -43,6 +45,8 @@ beforeEach(() => {
     field === "context" ? ["local-demo", "minikube"] : ["demo", "staging"]);
   vi.mocked(api.start).mockResolvedValue(undefined);
   vi.mocked(api.cancel).mockResolvedValue(undefined);
+  vi.mocked(api.startLogs).mockResolvedValue(undefined);
+  vi.mocked(api.listEvents).mockResolvedValue([]);
   vi.mocked(api.inspect).mockResolvedValue({
     ...worker, node: "node-a", ip: "10.1.0.1", yaml: "kind: Pod\nmetadata:\n  name: worker-02",
     containers: [{ name: "main", image: "worker:1.0", ready: true, restarts: 3, state: "Running" }],
@@ -279,4 +283,82 @@ it("opens the selected resource from an all-namespaces table", async () => {
   const detail = within(screen.getByRole("complementary", { name: "Service details" }));
   expect(await detail.findByText("443/TCP")).toBeVisible();
   expect(detail.queryByRole("button", { name: "Containers" })).toBeNull();
+});
+
+it("updates only the watch, ignores old frames, and drops a replaced selection", async () => {
+  const { user, prompt } = setup();
+  await user.type(prompt, "k get pods{Enter}");
+  complete();
+  await user.type(prompt, "k get pods -w{Enter}");
+  const id = complete({ state: "watching" });
+  const tables = screen.getAllByRole("table");
+  await user.click(within(tables[1]).getByText("worker-02"));
+  expect(await screen.findByText("node-a")).toBeVisible();
+  complete({ state: "disconnected", sequence: 2, message: "Disconnected. Retrying in 1s…" });
+  expect(screen.getByRole("alert")).toHaveTextContent("Retrying");
+  complete({ state: "watching", sequence: 3, table: { ...table, rows: [{ ...worker, uid: "new", status: "Pending" }] } });
+  complete({ state: "watching", sequence: 2 });
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(within(tables[0]).getByText("api-01")).toBeVisible();
+  expect(within(tables[1]).getByText("Pending")).toBeVisible();
+  await user.keyboard("{Control>}c{/Control}");
+  expect(api.cancel).toHaveBeenCalledWith("pane-1", id);
+  complete({ state: "cancelled", sequence: 4 });
+  expect(listeners.size).toBe(0);
+});
+
+it("loads events on demand, switches containers, and cancels follow separately from a watch", async () => {
+  const { user, prompt } = setup();
+  vi.mocked(api.listEvents).mockResolvedValue([{ reason: "Scheduled", count: 2, last: 1, type: "Normal", message: "Assigned to node-a" }]);
+  const main = { name: "main", image: "demo", ready: true, restarts: 3, state: "Running" };
+  vi.mocked(api.inspect).mockResolvedValueOnce({ ...worker, node: "node-a", yaml: "", containers: [main, { ...main, name: "metrics" }] });
+  await user.type(prompt, "k get pods -w{Enter}");
+  const watch = complete({ state: "watching" });
+  await user.click(screen.getByText("worker-02"));
+  await user.click(await screen.findByRole("button", { name: "Events" }));
+  expect(await screen.findByText("Assigned to node-a")).toBeVisible();
+  expect(api.listEvents).toHaveBeenCalledWith(worker, expect.any(AbortSignal));
+  await user.click(screen.getByRole("button", { name: "Logs" }));
+  await user.selectOptions(screen.getByLabelText("Log container"), "metrics");
+  const previous = screen.getByRole("checkbox", { name: "Previous" });
+  await user.click(previous);
+  expect(api.startLogs).toHaveBeenLastCalledWith("pane-1", expect.any(String), worker,
+    { container: "metrics", previous: true, follow: false, tail: 200 });
+  expect(screen.getByRole("button", { name: "Follow" })).toBeDisabled();
+  await user.click(previous);
+  await user.click(screen.getByRole("button", { name: "Follow" }));
+  const [, runID] = vi.mocked(api.startLogs).mock.lastCall!;
+  complete({ state: "following", runID, table: null, text: "live message" });
+  expect(screen.getByLabelText("Container logs")).toHaveTextContent("live message");
+  await user.keyboard("{Control>}c{/Control}");
+  expect(api.cancel).toHaveBeenLastCalledWith("pane-1", runID);
+  expect(api.cancel).not.toHaveBeenCalledWith("pane-1", watch);
+  complete({ runID, state: "cancelled", table: null, sequence: 2, text: "live message" });
+  await user.click(screen.getByRole("button", { name: "Follow" }));
+  const [, follow] = vi.mocked(api.startLogs).mock.lastCall!;
+  await user.click(screen.getByRole("button", { name: "Close details" }));
+  await waitFor(() => expect(api.cancel).toHaveBeenCalledWith("pane-1", follow));
+  expect(listeners.size).toBe(1);
+  complete({ state: "cancelled", sequence: 2 });
+  expect(listeners.size).toBe(0);
+});
+
+it("preserves log output on failure and cleans up both subscriptions when closing a pane", async () => {
+  const { user, prompt } = setup();
+  await user.type(prompt, "k logs worker-02 -f{Enter}");
+  complete({ state: "following", table: null, text: "message" });
+  complete({ sequence: 2, state: "failed", table: null, text: "message", message: "Log stream failed" });
+  expect(screen.getByRole("alert")).toHaveTextContent("Log stream failed");
+  expect(screen.getByText("message")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Split right" }));
+  await user.keyboard("k get pods -w{Enter}");
+  const watch = complete({ state: "watching" });
+  await user.click(screen.getByText("worker-02"));
+  await user.click(await screen.findByRole("button", { name: "Logs" }));
+  await user.click(screen.getByRole("button", { name: "Follow" }));
+  const [, follow] = vi.mocked(api.startLogs).mock.lastCall!;
+  await user.click(screen.getAllByRole("button", { name: "Close pane" })[1]);
+  await waitFor(() => expect(api.cancel).toHaveBeenCalledWith("pane-2", follow));
+  expect(api.cancel).toHaveBeenCalledWith("pane-2", watch);
+  expect(listeners.size).toBe(0);
 });

@@ -30,7 +30,7 @@ func TestParse(t *testing.T) {
 	}
 }
 
-type fakeReader struct{}
+type fakeReader struct{ kubernetes.LiveReader }
 
 func (fakeReader) Contexts(context.Context, string) ([]string, error) { return nil, nil }
 func (fakeReader) Resolve(_ context.Context, scope kubernetes.Query) (kubernetes.Query, error) {
@@ -113,7 +113,7 @@ func TestReadOnlyGrammar(t *testing.T) {
 			}
 		})
 	}
-	for _, bad := range []string{"k get secrets", "k get pods -A api", "k get pods -l app=a api", "k get pods -o json -o yaml", "k get pods/", "k get po --raw=/", "k get pods -l 'oops", "k get ns -l a;b", "k get nodes --kubeconfig=foo", "k get pods --watch", "k get pods\nget pods", "k get pods/a b"} {
+	for _, bad := range []string{"k get secrets", "k get pods -A api", "k get pods -l app=a api", "k get pods -o json -o yaml", "k get pods/", "k get po --raw=/", "k get pods -l 'oops", "k get ns -l a;b", "k get nodes --kubeconfig=foo", "k get pods --watch -o yaml", "k get pods\nget pods", "k get pods/a b"} {
 		if _, err := parseInput(bad); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
@@ -148,5 +148,19 @@ func TestCancelOnlyOwningPane(t *testing.T) {
 	svc.Close()
 	if result := <-results; result.PaneID != "right" || result.State != "cancelled" {
 		t.Fatalf("%+v", result)
+	}
+}
+
+func TestStreamGrammar(t *testing.T) {
+	for _, input := range []string{"k get po -w -A -l app=api", "kubectl get pod/web --watch -n demo", "k logs -f web -c api --tail=10", "kubectl logs pod/web --previous --container=api"} {
+		q, err := parseInput(input)
+		if err != nil || (!q.Watch && q.Logs == nil) {
+			t.Errorf("%s: %+v %v", input, q, err)
+		}
+	}
+	for _, input := range []string{"k logs web -p -f", "k logs web -A", "k logs web -c --help", "k logs web --tail=0", "k get pods -p", "k get pods -w -w", "k get nodes -w", "k get pods -w --raw=/", "k logs ../other", "k logs web -w"} {
+		if _, err := parseInput(input); err == nil {
+			t.Errorf("accepted %q", input)
+		}
 	}
 }

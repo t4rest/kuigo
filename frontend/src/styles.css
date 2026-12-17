@@ -367,3 +367,28 @@ dialog [aria-pressed=true] { color: var(--primary); background: var(--tint); box
   .views button { padding-block: 4px; }
   .prompt { margin-block: 5px; }
 }
+
+/* Activity inside the resource inspector and live command blocks. */
+.views { gap: 14px; padding-inline: 16px; overflow-x: auto; flex: none; }
+.views button { font-size: 12px; }
+.command-line .live-state { color: var(--primary); }
+.live-state::before {
+  content: ""; background: currentColor; width: 7px; height: 7px;
+  border-radius: 50%; box-shadow: 0 0 0 3px var(--tint);
+}
+.activity-tools, .event-list li > div {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; font-size: 13px; margin-bottom: 8px;
+}
+.activity-tools select {
+  flex: 1; min-width: 0; padding: 7px 10px; border-radius: 7px;
+  border: 1px solid var(--border); background: var(--background);
+}
+.activity-tools label { display: flex; gap: 6px; align-items: center; }
+.event-list li { padding: 14px 0; border-top: 1px solid var(--border); }
+.event-list li p { font-size: 13px; overflow-wrap: anywhere; user-select: text; }
+.log-state, .event-list li span { font-size: 12px; color: var(--muted-foreground); }
+.detail-body .command-output {
+  color: var(--foreground); background: var(--background); white-space: pre-wrap;
+  border: 1px solid var(--border); max-height: max(120px, 100cqh - 320px);
+}

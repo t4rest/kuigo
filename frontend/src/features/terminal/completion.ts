@@ -11,14 +11,17 @@ export function completions(input: string, blocks: Block[]) {
   if (!words.length) options = ["kubectl", "k", "history", "clear", "cd", "pwd"];
   else if (words[0] === "k" || words[0] === "kubectl") {
     const previous = words[words.length - 1];
-    if (words.length === 1) options = ["get"];
+    if (words.length === 1) options = ["get", "logs"];
     else if (previous === "get") options = resources;
     else if (previous === "-o" || previous === "--output") options = ["json", "yaml"];
     else if (previous === "-n" || previous === "--namespace") {
       options = blocks.flatMap(block => block.result?.table?.rows?.map(row => row.namespace) ?? []);
     } else if (previous === "--context") {
       options = blocks.map(block => block.result?.table?.context ?? "");
-    } else if (prefix.startsWith("-")) options = flags;
+    } else if (words[1] === "logs") {
+      options = prefix.startsWith("-") ? ["--context", "--namespace", "-n", "-c", "--container", "-f", "--follow", "-p", "--previous", "--tail"] :
+        blocks.flatMap(({ result }) => result?.table?.resource === "pods" ? result.table.rows?.map(row => row.name) ?? [] : []);
+    } else if (prefix.startsWith("-")) options = ["pods", "pod", "po"].includes(words[2]) ? [...flags, "-w", "--watch"] : flags;
     else if (words.length === 3) {
       options = blocks.flatMap(({ result }) =>
         result?.table?.resource === words[2] ? result.table.rows?.map(row => row.name) ?? [] : []);

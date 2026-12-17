@@ -9,8 +9,12 @@ KuiGo was inspired by [Kui](https://github.com/kubernetes-retired/kui)
 and its approach to combining a command line with interactive results.
 This implementation uses Go, Wails v3, React, and TypeScript.
 
-## What works in V0.2
+## What works in V0.3
 
+- Watch pods with `k get pods -w`. Updates stay in the live table. KuiGo
+  shows disconnections and reloads the list when the watch reconnects.
+- Open **Events** for the selected resource. Open **Logs** on a pod to
+  select a container, view previous logs, or follow live output.
 - Open tabs and split a terminal to the right or below. Each pane has an
   independent prompt, command history, working directory, and selection.
 - Pick a context and namespace per pane. Open a picker to load available
@@ -24,8 +28,8 @@ This implementation uses Go, Wails v3, React, and TypeScript.
 - Change the theme and executable path in Settings.
 
 The prompt supports read-only Kubernetes queries and the local commands
-`pwd`, `cd`, `history [count]`, and `clear`. Shell execution, watches,
-logs, and resource changes are planned for later releases.
+`pwd`, `cd`, `history [count]`, and `clear`. Interactive shells and resource
+changes are planned for later releases.
 
 ## Build and run
 
@@ -61,6 +65,27 @@ k get namespaces
 k get nodes
 ```
 
+To try a watch, run `k get pods -w`. In the demo, the restart count for
+**api-01** changes every two seconds. Select **worker-02**, open **Events**,
+then **Logs**. Switch between the main and metrics containers. Select
+**Follow** to stream output. Ctrl+C stops the log request first. Press it
+again to stop the watch. Closing the detail panel also stops its log request.
+
+You can run logs directly in the prompt.
+
+```sh
+k get pods -A -l app=api --watch
+k logs api-01 -f
+k logs worker-02 -c main --previous
+k logs worker-02 -c metrics --tail=50
+```
+
+The log view requests the latest 200 lines by default and retains up to
+64 KiB of recent output per run. Use `--tail` with 1 to 10,000 lines.
+Previous logs and follow mode are separate options. Events are loaded on
+demand and can be refreshed. Live operations require the corresponding
+Kubernetes permissions for pod watches, logs, and events.
+
 To compare pods, run `k get pods -n demo`, select **api-01**, split right,
 and run `k get pods -n staging`. Open **api-01** in the new pane. The names
 match, but each inspector shows its own namespace and UID. Use
@@ -90,7 +115,7 @@ Command flags apply to one run and leave kubeconfig unchanged. The app keeps
 up to 50 command blocks and 100 history entries per pane in memory. It stores
 the theme and executable path in `~/Library/Application Support/KuiGo/kuigo.db`
 and writes lifecycle logs to `~/Library/Logs/KuiGo/app.log`.
-Resource manifests may contain sensitive values.
+Resource manifests, events, and logs may contain sensitive values.
 Review them before sharing.
 
 ## Development

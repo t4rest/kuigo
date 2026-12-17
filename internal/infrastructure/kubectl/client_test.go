@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/t4rest/kuigo/internal/modules/commands"
 	"github.com/t4rest/kuigo/internal/modules/kubernetes"
 )
 
@@ -182,5 +183,64 @@ func TestFormattedNamedLookup(t *testing.T) {
 		if err != nil || len(table.Rows) != 0 || table.Format != format || !strings.Contains(table.Output, fragment) {
 			t.Fatalf("%+v %v", table, err)
 		}
+	}
+}
+
+func TestFixtureStreamsAndShutdown(t *testing.T) {
+	client := fixture(t)
+	results := make(chan commands.Result, 32)
+	service := commands.New(func(context.Context) (kubernetes.Reader, error) { return client, nil }, func(r commands.Result) { results <- r })
+	defer service.Close()
+	next := func() commands.Result {
+		t.Helper()
+		select {
+		case r := <-results:
+			if r.State == "failed" {
+				t.Fatalf("stream failed: %+v", r)
+			}
+			return r
+		case <-time.After(6 * time.Second):
+			t.Fatal("missing result")
+		}
+		return commands.Result{}
+	}
+	if err := service.Start("pane", "watch", "k get pods -w -l app=api", kubernetes.Scope{}); err != nil {
+		t.Fatal(err)
+	}
+	initial := next()
+	if initial.State != "watching" || len(initial.Table.Rows) != 1 {
+		t.Fatalf("initial %+v", initial)
+	}
+	update := next()
+	if update.Sequence != 2 || update.Table.Rows[0].Restarts != 1 || initial.Table.Rows[0].Restarts != 0 {
+		t.Fatalf("watch %+v", update)
+	}
+	service.Cancel("pane", "watch")
+	if next().State != "cancelled" {
+		t.Fatal("watch did not cancel")
+	}
+	ref := initial.Table.Rows[0].Ref
+	events, err := service.ListEvents(t.Context(), ref)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("events %v %v", events, err)
+	}
+	if err := service.StartLogs("pane", "logs", ref, kubernetes.LogOptions{Follow: true, Container: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	for !strings.Contains(next().Text, "api-01/main started") {
+	}
+	done := make(chan struct{})
+	go func() { service.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("shutdown is blocked by a log worker")
+	}
+	var last commands.Result
+	for len(results) > 0 {
+		last = next()
+	}
+	if last.State != "cancelled" || last.RunID != "logs" || last.Text == "" {
+		t.Fatalf("last %+v", last)
 	}
 }

@@ -27,6 +27,7 @@ export function Terminal({ pane, active, split, style, dispatch }: Props) {
   const { id, scope, history } = pane;
   const { blocks, pending, run, stop, clear, error } = useCommands(pane, dispatch);
   const [selection, select] = useState<Selection>();
+  const stopLogs = useRef<(() => void) | null>(null);
   const [input, setInput] = useState("");
   const [suggestions, suggest] = useState<string[]>([]);
   const cursor = useRef({ offset: 0, draft: "" });
@@ -61,7 +62,8 @@ export function Terminal({ pane, active, split, style, dispatch }: Props) {
       if (event.key === "Escape") dismiss();
       if (event.ctrlKey && event.key.toLowerCase() === "c") {
         event.preventDefault();
-        if (pending) void stop();
+        if (stopLogs.current) stopLogs.current();
+        else if (pending) void stop();
         else change("");
       }
       if (event.metaKey && event.key.toLowerCase() === "l") {
@@ -72,6 +74,12 @@ export function Terminal({ pane, active, split, style, dispatch }: Props) {
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
   }, [active, pending, stop]);
+
+  useEffect(() => {
+    if (!selection) return;
+    const rows = blocks.find(block => block.id === selection.block)?.result?.table?.rows;
+    if (!rows?.some(row => row.uid === selection.row.uid)) select(undefined);
+  }, [blocks, selection]);
 
   function promptKey(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Escape" && suggestions.length) {
@@ -157,7 +165,7 @@ export function Terminal({ pane, active, split, style, dispatch }: Props) {
           )}
         </div>}
       </div>
-      {selection && <Sidecar key={selection.block + selection.row.uid} row={selection.row} close={dismiss} />}
+      {selection && <Sidecar paneID={id} stopLogs={stopLogs} key={selection.block + selection.row.uid} row={selection.row} close={dismiss} />}
     </div>
   </section>;
 }

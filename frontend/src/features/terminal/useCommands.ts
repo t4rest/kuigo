@@ -1,5 +1,6 @@
+import { finished, newID, subscribe } from "./run";
 import { useCallback, useEffect, useRef, useState, type Dispatch } from "react";
-import { cancel, onResult, start, type Result } from "../../api/commands";
+import { start, type Result } from "../../api/commands";
 import { errorMessage } from "../../api/settings";
 import type { Action, Pane } from "../../app/workspace";
 
@@ -13,33 +14,13 @@ const maxBlocks = 50;
 
 export function useCommands(pane: Pane, dispatch: Dispatch<Action>) {
   const [blocks, setBlocks] = useState<Block[]>([]);
-  const active = useRef<{ id: string; started: Promise<void> } | null>(null);
+  const active = useRef<ReturnType<typeof subscribe> | null>(null);
   const [error, setError] = useState("");
   const paneID = pane.id;
   const latest = blocks[blocks.length - 1];
-  const pending = !!latest && !latest.result;
+  const pending = !!latest && !finished(latest.result?.state ?? "");
 
-  const finish = useCallback((id: string, result: Block["result"]) => {
-    if (active.current?.id !== id) return;
-    active.current = null;
-    setBlocks(previous => previous.map(block => block.id === id ? { ...block, result } : block));
-  }, []);
-
-  useEffect(() => {
-    const off = onResult(result => {
-      if (result.paneID !== paneID || active.current?.id !== result.runID) return;
-      if (result.directory && result.state === "success") {
-        dispatch({ type: "scope", id: paneID, changes: { directory: result.directory } });
-      }
-      finish(result.runID, result);
-    });
-    return () => {
-      off();
-      const current = active.current;
-      active.current = null;
-      if (current) void current.started.then(() => cancel(paneID, current.id)).catch(() => {});
-    };
-  }, [paneID, finish, dispatch]);
+  useEffect(() => () => active.current?.dispose(), []);
 
   function run(input: string) {
     if (active.current || !input.trim()) return;
@@ -50,7 +31,7 @@ export function useCommands(pane: Pane, dispatch: Dispatch<Action>) {
       return;
     }
 
-    const id = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    const id = newID();
     const history = /^history(?:\s+(\d+))?$/.exec(input);
     if (history) {
       const lines = pane.history.map((command, index) => (index + 1) + "  " + command);
@@ -61,22 +42,23 @@ export function useCommands(pane: Pane, dispatch: Dispatch<Action>) {
       return;
     }
 
-    const started = start(paneID, id, input, pane.scope);
-    active.current = { id, started };
     setBlocks(previous => [...previous, { id, input }].slice(-maxBlocks));
-    started.catch(err => finish(id, { state: "failed", message: errorMessage(err), table: null, text: "" }));
+    active.current = subscribe(paneID, id, () => start(paneID, id, input, pane.scope), result => {
+      if (finished(result.state)) active.current = null;
+      if (result.directory && result.state === "success") {
+        dispatch({ type: "scope", id: paneID, changes: { directory: result.directory } });
+      }
+      setBlocks(previous => previous.map(block => block.id === id ? { ...block, result } : block));
+    });
   }
 
   const stop = useCallback(async () => {
-    const current = active.current;
-    if (!current) return;
     try {
-      await current.started;
-      if (active.current === current) await cancel(paneID, current.id);
+      await active.current?.stop();
     } catch (err) {
-      if (active.current === current) setError(errorMessage(err));
+      setError(errorMessage(err));
     }
-  }, [paneID]);
+  }, []);
 
   function clear() {
     if (!active.current) {

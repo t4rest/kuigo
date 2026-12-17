@@ -33,6 +33,21 @@ export interface Details {
     "yaml": string;
 }
 
+export interface Event {
+    "type": string;
+    "reason": string;
+    "message": string;
+    "count": number;
+    "last": number;
+}
+
+export interface LogOptions {
+    "container": string;
+    "tail": number;
+    "follow": boolean;
+    "previous": boolean;
+}
+
 export interface Ref {
     "context": string;
     "namespace": string;

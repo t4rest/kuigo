@@ -44,6 +44,22 @@ func New(open OpenReader, emit func(Result)) *Service {
 // Each accepted run sends one final event, including cancellation and errors.
 // Register before returning to the webview so Cancel can find the worker.
 func (s *Service) Start(paneID, runID, input string, scope kubernetes.Scope) error {
+	return s.start(paneID, runID, func(ctx context.Context, result *Result) error {
+		return s.execute(ctx, input, scope, result)
+	})
+}
+
+func (s *Service) StartLogs(paneID, runID string, ref kubernetes.Ref, options kubernetes.LogOptions) error {
+	if ref.Resource != "pods" || ref.UID == "" || !kubernetes.ValidNamespace(ref.Namespace) || !kubernetes.ValidContext(ref.Context) {
+		return errors.New("invalid pod selection")
+	}
+	q := kubernetes.Query{Scope: ref.Scope, Resource: ref.Resource, Name: ref.Name, Logs: &options}
+	return s.start(paneID, runID, func(ctx context.Context, result *Result) error {
+		return s.query(ctx, q, ref.UID, result)
+	})
+}
+
+func (s *Service) start(paneID, runID string, run func(context.Context, *Result) error) error {
 	if paneID == "" || len(paneID) > 128 || runID == "" || len(runID) > 128 {
 		return errors.New("invalid command ID")
 	}
@@ -53,18 +69,17 @@ func (s *Service) Start(paneID, runID, input string, scope kubernetes.Scope) err
 	}
 	go func() {
 		defer finish()
-		result := Result{PaneID: paneID, RunID: runID, Sequence: 1, State: "success"}
-		err := s.execute(ctx, input, scope, &result)
+		result := Result{PaneID: paneID, RunID: runID}
+		err := run(ctx, &result)
+		result.Sequence++
+		result.State, result.Message = "success", ""
 		switch {
 		case errors.Is(ctx.Err(), context.Canceled):
 			result.State = "cancelled"
-		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		case errors.Is(err, context.DeadlineExceeded):
 			result.State, result.Message = "failed", "kubectl timed out. Check the connection and try again."
 		case err != nil:
 			result.State, result.Message = "failed", err.Error()
-		}
-		if result.State != "success" {
-			result.Table, result.Text, result.Directory = nil, "", ""
 		}
 		s.emit(result)
 	}()
@@ -100,11 +115,29 @@ func (s *Service) execute(ctx context.Context, input string, scope kubernetes.Sc
 	if err != nil {
 		return err
 	}
-	client, err := s.open(ctx)
+	return s.query(ctx, query, "", result)
+}
+
+func (s *Service) query(ctx context.Context, query kubernetes.Query, uid string, result *Result) error {
+	setup, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	client, err := s.open(setup)
 	if err != nil {
 		return err
 	}
-	table, err := kubernetes.List(ctx, client, query)
+	if query.Watch || query.Logs != nil {
+		if query.Watch || query.Logs.Follow {
+			cancel()
+		} else {
+			ctx = setup
+		}
+		return kubernetes.Live(ctx, client, query, uid, func(update kubernetes.Update) {
+			result.Sequence++
+			result.State, result.Message, result.Text, result.Table = update.State, update.Message, update.Text, update.Table
+			s.emit(*result)
+		})
+	}
+	table, err := kubernetes.List(setup, client, query)
 	if err != nil {
 		return err
 	}
@@ -141,6 +174,19 @@ func (s *Service) Choices(parent context.Context, scope kubernetes.Scope, field 
 	return names, nil
 }
 
+func (s *Service) ListEvents(parent context.Context, ref kubernetes.Ref) ([]kubernetes.Event, error) {
+	ctx, finish, err := s.begin(parent, key{})
+	if err != nil {
+		return nil, err
+	}
+	defer finish()
+	client, err := s.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return kubernetes.ListEvents(ctx, client, ref)
+}
+
 func (s *Service) Inspect(parent context.Context, ref kubernetes.Ref) (kubernetes.Details, error) {
 	ctx, finish, err := s.begin(parent, key{})
 	if err != nil {
@@ -166,7 +212,13 @@ func (s *Service) begin(parent context.Context, id key) (context.Context, func()
 	} else if s.active[id] != nil {
 		return nil, nil, errors.New("duplicate command ID")
 	}
-	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if id.pane == "" {
+		ctx, cancel = context.WithTimeout(parent, 45*time.Second)
+	} else {
+		ctx, cancel = context.WithCancel(parent)
+	}
 	s.active[id] = cancel
 	s.workers.Add(1)
 	return ctx, func() {

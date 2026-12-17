@@ -1,10 +1,10 @@
 # KuiGo rewrite plan
 
-**Status** — V0.2 is implemented. The remaining release check is a hands-on
+**Status** — V0.3 is implemented. The remaining release check is a hands-on
 run of the packaged app against a disposable cluster.
 
 Build alongside Kui so both apps can run against the same test cluster.
-The next milestone is V0.3 with watches, events, and logs.
+The next milestone is V0.4 with an interactive terminal.
 See the [architecture](architecture.md) for the source map and Go/Wails
 boundaries.
 
@@ -41,12 +41,12 @@ fixtures for the same scenarios in automated tests.
 
 ## V0.3 — Watches, events, and logs
 
-- [ ] Implement `kubectl get pods -w`, live table updates, and a visible
+- [x] Implement `kubectl get pods -w`, live table updates, and a visible
       disconnected state. Relist on reconnect and reconcile by UID. A previous
       one-shot result must remain unchanged.
-- [ ] Add Events and Logs to the sidecar. Support container selection, previous
+- [x] Add Events and Logs to the sidecar. Support container selection, previous
       logs, and follow mode. Show stream errors in the owning block.
-- [ ] Test delete/recreate with the same name, interrupted streams, high output,
+- [x] Test delete/recreate with the same name, interrupted streams, high output,
       Ctrl+C, closing a pane, and quitting while following logs. Verify that
       inactive streams release their workers and subscriptions.
 
@@ -139,3 +139,19 @@ before redistributing any reused code or assets.
 - The remaining hands-on check is to compare the two panes described in the
   [README](../README.md#try-it) on a disposable cluster. Verify layout and
   keyboard focus when switching tabs, selecting rows, and closing a split.
+
+## V0.3 verification log
+
+- Go tests with the race detector and `go vet ./...` passed. Coverage includes
+  relisting after a 410 response, same-name replacements, reconnecting logs,
+  trimming 10,000 lines of output, and shutting down a running follower.
+- All 16 React tests passed, including a watch and log follow in the same
+  pane, Ctrl+C, stale updates, container switching, and subscription cleanup.
+- `TestLocalCLI` passed using the installed kubectl with an isolated local API.
+  It verified watch selectors and resource versions, a live deletion, previous
+  logs, event filtering, and unchanged kubeconfig contents.
+- `make package` built the 0.3.0 macOS app. Signature verification passed.
+  The app launched with isolated settings and logged a clean shutdown.
+- Manual desktop testing against a disposable cluster remains open. Run a
+  watch and follow logs, interrupt the connection, then verify recovery,
+  stop controls, and focus after closing a split.

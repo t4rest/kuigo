@@ -4,6 +4,53 @@ set -eu
 if [ -n "${KUIGO_TEST_RECORD:-}" ]; then
   printf '%s\n' "$*" >> "$KUIGO_TEST_RECORD"
 fi
+case "$1" in
+  logs)
+    pod=$2
+    container=$7
+    case " $* " in
+      *" --previous "*) echo "2026-12-16T08:59:00Z $pod/$container previous process stopped"; exit ;;
+    esac
+    echo "2026-12-16T09:00:00Z $pod/$container started"
+    case " $* " in
+      *" --follow "*)
+        i=0
+        while true; do
+          i=$((i+1))
+          printf '%s %s/%s request %s completed\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$pod" "$container" "$i"
+          sleep 1
+        done ;;
+    esac
+    exit ;;
+esac
+case "$2" in
+  --raw=*/events\?*)
+    uid=${2##*%3D}
+    printf '{"kind":"EventList","items":[{"involvedObject":{"uid":"%s"},"type":"Normal","reason":"Created","count":1,"message":"Created by demo controller","lastTimestamp":"2026-12-16T09:00:00Z"}]}' "$uid"
+    exit ;;
+  --raw=*/pods*)
+    query=$2
+    case "$query" in
+      */namespaces/*) scope=${query#*/namespaces/}; scope=${scope%%/*} ;;
+      *) scope=all ;;
+    esac
+    namefilter=""
+    case "$query" in *fieldSelector=*) namefilter=${query#*name%3D}; namefilter=${namefilter%%&*} ;; esac
+    case "$query" in
+      *watch=true*)
+        case "$scope" in all) scope=demo ;; empty) sleep 60; exit ;; esac
+        case "$query" in *labelSelector=app%3Dworker*|*fieldSelector=*worker-02*) sleep 60; exit ;; esac
+        count=0
+        while true; do
+          sleep 2
+          count=$((count+1))
+          printf '{"type":"MODIFIED","object":{"kind":"Pod","metadata":{"name":"api-01","uid":"Pod-api-01-%s","namespace":"%s","creationTimestamp":"2026-10-20T12:34:00Z"},"spec":{"containers":[{"name":"main"}]},"status":{"phase":"Running","containerStatuses":[{"name":"main","ready":true,"restartCount":%s}]}}}\n' "$scope" "$scope" "$count"
+        done ;;
+    esac
+    if [ "$scope" = all ]; then set -- get pods "$3" -A; else set -- get pods "$3" -n "$scope"; fi
+    case "$query" in *labelSelector=*) label=${query#*labelSelector=app%3D}; set -- "$@" "--selector=app=${label%%&*}" ;; esac
+    set -- "$@" -o json ;;
+esac
 case "$1 $2" in
   'config current-context') echo local-demo; exit ;;
   'config get-contexts') printf 'local-demo\nminikube\n'; exit ;;
@@ -36,6 +83,7 @@ esac
 # Print one matching resource or a comma-separated portion of a List.
 printed=""
 emit() {
+  if [ -n "${namefilter:-}" ] && [ "$namefilter" != "$2" ]; then return; fi
   if [ -n "$name" ] && [ "$name" != "$2" ]; then return; fi
   if [ -n "$selector" ] && [ "$selector" != "app=$4" ]; then return; fi
   printf '%s{"apiVersion":"%s","kind":"%s","metadata":{"name":"%s","uid":"%s-%s-%s","namespace":"%s","labels":{"app":"%s"},"creationTimestamp":"2026-10-20T12:34:00Z"},%s}' "$printed" "$version" "$1" "$2" "$1" "$2" "$3" "$3" "$4" "$5"
@@ -45,7 +93,7 @@ namespaced() {
   case "$resource" in
     pods)
       emit Pod api-01 "$1" api '"spec":{"nodeName":"demo-node","containers":[{"name":"main","image":"api-01:1.0"}]},"status":{"phase":"Running","podIP":"10.0.0.10","containerStatuses":[{"name":"main","ready":true,"restartCount":0,"state":{"running":{}}}]}'
-      emit Pod worker-02 "$1" worker '"spec":{"nodeName":"demo-node","containers":[{"name":"main","image":"worker-02:1.0"}]},"status":{"phase":"Running","podIP":"10.0.0.11","containerStatuses":[{"name":"main","ready":false,"restartCount":3,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}'
+      emit Pod worker-02 "$1" worker '"spec":{"nodeName":"demo-node","containers":[{"name":"main","image":"worker-02:1.0"},{"name":"metrics","image":"metrics:1.0"}]},"status":{"phase":"Running","podIP":"10.0.0.11","containerStatuses":[{"name":"main","ready":false,"restartCount":3,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}'
       ;;
     deployments)
       version=apps/v1
@@ -56,7 +104,9 @@ namespaced() {
   esac
 }
 version=v1
-if [ -z "$name" ]; then printf '{"kind":"List","items":['; fi
+if [ -n "${query:-}" ]; then
+  printf '{"kind":"PodList","metadata":{"resourceVersion":"42"},"items":['
+elif [ -z "$name" ]; then printf '{"kind":"List","items":['; fi
 case "$resource" in
   namespaces)
     for entry in demo staging kube-system empty; do

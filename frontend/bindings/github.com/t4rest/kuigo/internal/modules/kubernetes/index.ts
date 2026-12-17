@@ -4,6 +4,8 @@
 export type {
     Container,
     Details,
+    Event,
+    LogOptions,
     Ref,
     Row,
     Scope,
