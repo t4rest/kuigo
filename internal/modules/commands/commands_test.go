@@ -164,3 +164,21 @@ func TestStreamGrammar(t *testing.T) {
 		}
 	}
 }
+
+func TestLaunchRoundTrip(t *testing.T) {
+	for _, args := range [][]string{{"get", "pods", "-l", "app in (api, demo)"}, {"get", "pods", "--context", "developer's \"test\" cluster"}} {
+		input, err := LaunchInput(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := words(input)
+		if err != nil || len(parsed) != len(args)+1 {
+			t.Fatalf("%q %v", input, err)
+		}
+		for i, want := range args {
+			if parsed[i+1] != want {
+				t.Fatalf("lost argv boundary %q %q", parsed, args)
+			}
+		}
+	}
+}

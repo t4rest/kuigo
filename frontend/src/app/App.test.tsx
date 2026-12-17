@@ -3,10 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import * as api from "../api/commands";
+import * as changes from "../api/changes";
+import * as launches from "../api/launch";
 import * as pty from "../api/terminal";
 import * as settings from "../api/settings";
 import App from "./App";
 
+vi.mock("../api/launch", () => ({ listen: vi.fn() }));
+vi.mock("../api/changes", () => ({ preview: vi.fn(), confirm: vi.fn(), cancel: vi.fn() }));
 vi.mock("../api/terminal", () => ({
   open: vi.fn(), read: vi.fn(), stop: vi.fn(), resize: vi.fn(), write: vi.fn(),
 }));
@@ -63,6 +67,9 @@ function receive(result: api.Result) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(launches.listen).mockReturnValue(() => {});
+  vi.mocked(changes.cancel).mockResolvedValue(undefined);
+  vi.mocked(changes.confirm).mockResolvedValue(undefined);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.mocked(pty.open).mockResolvedValue(undefined);
   vi.mocked(pty.write).mockResolvedValue(undefined);
@@ -450,4 +457,75 @@ it("starts exec for the selected container and reports its exit status", async (
   expect(screen.getByText("local-demo / demo / worker-02 / main")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Back" }));
   expect(screen.getByRole("table")).toBeVisible();
+});
+
+it("keeps a diff read-only and cancels a reviewed apply without writing", async () => {
+  const { user } = setup();
+  const review = { operation: "apply", target: worker, diff: "-old\n+new\n", token: "" };
+  vi.mocked(changes.preview).mockResolvedValueOnce(review).mockResolvedValueOnce({ ...review, token: "apply-1" });
+  await user.click(screen.getByRole("button", { name: "Diff or apply manifest" }));
+  await user.type(screen.getByRole("textbox", { name: /YAML or JSON/ }), "kind: Pod");
+  await user.click(screen.getByRole("button", { name: "Diff only" }));
+  expect(await screen.findByLabelText("Resource diff")).toHaveTextContent("+new");
+  expect(screen.queryByText("Confirm apply")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  await user.click(screen.getByRole("button", { name: "Review apply" }));
+  expect(await screen.findByText("Confirm apply")).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(changes.cancel).toHaveBeenCalledWith("apply-1");
+  expect(changes.confirm).not.toHaveBeenCalled();
+});
+
+it("requires the name before deletion and refreshes only the reviewed scope", async () => {
+  const { user, prompt } = setup();
+  const target = { ...worker, namespace: "staging", context: "selected-cluster" };
+  vi.mocked(api.inspect).mockResolvedValueOnce({ ...target, resourceVersion: "12", node: "", yaml: "", containers: [] });
+  vi.mocked(changes.preview).mockResolvedValueOnce({ operation: "delete", target, diff: "-pod", token: "review-1" });
+  await user.type(prompt, "k get pods -A{Enter}");
+  complete({ table: { ...table, namespace: "*", rows: [target] } });
+  await user.click(screen.getByText("worker-02"));
+  await user.click(await screen.findByRole("button", { name: "Delete" }));
+  await user.click(screen.getByRole("button", { name: "Review deletion" }));
+  const button = await screen.findByRole("button", { name: "Confirm delete" });
+  expect(button).toBeDisabled();
+  expect(changes.preview).toHaveBeenCalledWith(expect.objectContaining({ version: "12", action: "delete" }), expect.any(AbortSignal));
+  expect(changes.confirm).not.toHaveBeenCalled();
+  await user.type(screen.getByLabelText("Confirm resource name"), target.name);
+  await user.click(button);
+  expect(changes.confirm).toHaveBeenCalledWith("review-1");
+  await waitFor(() => expect(api.start).toHaveBeenLastCalledWith("pane-1", expect.any(String), "k get pods",
+    { directory: "", context: "selected-cluster", namespace: "staging" }));
+  complete({ table: { ...table, rows: [] } });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps the draft after a rejected edit and requires a new preview", async () => {
+  const { user, prompt } = setup();
+  vi.mocked(changes.preview).mockResolvedValueOnce({ operation: "edit", target: worker, diff: "+edited", token: "edit-1" });
+  vi.mocked(changes.confirm).mockRejectedValueOnce(new Error("Resource changed"));
+  await user.type(prompt, "k get pods{Enter}");
+  complete();
+  await user.click(screen.getByText("worker-02"));
+  await user.click(await screen.findByRole("button", { name: "Edit YAML" }));
+  await user.type(screen.getByRole("textbox", { name: /YAML or JSON/ }), "edited");
+  await user.click(screen.getByText("Review edit"));
+  await user.click(await screen.findByText("Confirm edit"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Resource changed");
+  expect((screen.getByRole("textbox", { name: /YAML or JSON/ }) as HTMLTextAreaElement).value).toContain("edited");
+  expect(screen.queryByText("Confirm edit")).toBeNull();
+  expect(api.start).toHaveBeenCalledTimes(1);
+});
+
+it("opens a plugin request once in a separate pane without changing the original draft", async () => {
+  const { user, prompt } = setup();
+  await user.type(prompt, "draft");
+  const [receive] = vi.mocked(launches.listen).mock.calls[0];
+  const input = "kubectl get pods -l 'app in (api, demo)'";
+  act(() => receive({ input, directory: "/tmp/demo project" }));
+  await waitFor(() => expect(api.start).toHaveBeenCalledWith("pane-2", expect.any(String), input,
+    { context: "", namespace: "", directory: "/tmp/demo project" }));
+  complete();
+  await user.click(screen.getByRole("button", { name: "Tab 1" }));
+  expect(prompt).toHaveValue("draft");
+  expect(api.start).toHaveBeenCalledTimes(1);
 });

@@ -1,10 +1,10 @@
 # KuiGo rewrite plan
 
-**Status** — V0.4 is implemented. The remaining release check is a hands-on
+**Status** — V0.5 is implemented. The remaining release check is a hands-on
 run of the packaged app against a disposable cluster.
 
 Build alongside Kui so both apps can run against the same test cluster.
-The next milestone is V0.5 with resource changes and a CLI launcher.
+The next step is hands-on validation of the five milestones and a review of the remaining compatibility work.
 See the [architecture](architecture.md) for the source map and Go/Wails
 boundaries.
 
@@ -63,10 +63,10 @@ fixtures for the same scenarios in automated tests.
 
 ## V0.5 — Resource changes and CLI launch
 
-- [ ] Add diff, apply, edit, and delete as separate workflows. Preview the
+- [x] Add diff, apply, edit, and delete as separate workflows. Preview the
       target and change, confirm before a graphical write, and reject stale
       selections. Test cancellation, conflicts, denied writes, and refresh.
-- [ ] Add a `kubectl-kuigo` launcher for `kubectl kuigo get pods`. Preserve
+- [x] Add a `kubectl-kuigo` launcher for `kubectl kuigo get pods`. Preserve
       argument boundaries and the caller's working directory. Test launches
       with the app closed and already running. Leave `kubectl kui` available
       for side-by-side comparison.
@@ -170,3 +170,20 @@ before redistributing any reused code or assets.
   with temporary preferences and demo data and logged a clean shutdown.
 - Manual checks remain for native WebKit keyboard and paste behavior,
   resizing a full-screen editor in the app, and exec on a disposable cluster.
+
+## V0.5 verification log
+
+- `make test` passed with 23 React tests. The Go race detector, `go vet`,
+  packaging, and ad hoc signature checks passed. The demo tests cover
+  creation, apply, edit, delete, refresh, stale selections, replay,
+  cancellation, and concurrent changes.
+- The installed kubectl used a temporary kubeconfig and local TLS API.
+  The tests checked server dry runs, UID and resource version preconditions
+  on PATCH, PUT and DELETE, and a denied write. No live cluster was used.
+- Two `kubectl kuigo` invocations reached the same packaged demo process.
+  The first opened the app. The second passed a selector containing spaces.
+  The fixture recorded each caller's distinct directory, including spaces.
+  The app logged a clean shutdown.
+- Native visual review and a complete workflow on a disposable cluster
+  remain open. Check permission failures, admission defaults, conflicts,
+  cascading deletion warnings, and refresh behavior before a public release.

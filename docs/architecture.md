@@ -16,8 +16,8 @@ The source map below points to the reference revision used for the rewrite.
 
 ## Kui source map
 
-V0.4 supports multiple panes, read-only resource inspection, live pod
-watches, events, logs, local shells, and interactive container sessions.
+V0.5 includes multiple panes, resource inspection, live pod watches, events,
+logs, local and container shells, resource changes, and a kubectl plugin.
 
 | Kui source | Proposed destination in `kuigo/` |
 | --- | --- |
@@ -98,6 +98,30 @@ then starts `kubectl exec -it` with explicit target arguments. Kubernetes
 addresses exec by pod name, so replacement between the check and the exec
 request is still possible. Closing a session signals the foreground process
 group, terminates the local child, closes the PTY, and waits for exit.
+
+## Reviewing and submitting changes
+
+The [change service](../internal/modules/changes/changes.go) validates one
+manifest and resolves the context and namespace. Diff, apply and edit use
+a server dry run. The UI renders a unified diff after excluding status and
+server bookkeeping. Deletion previews the current resource locally.
+Diff-only requests and empty diffs produce no confirmation token.
+
+A five-minute, single-use token refers to a fixed operation, client, target
+and request body. The backend consumes the token before checking the live
+object again. Existing resources carry UID and resourceVersion guards in
+apply, replacement, and delete requests. New resources use create so a
+concurrent creation produces a conflict. The adapter passes manifests on
+stdin. The demo stores changes in memory, separate from the live write path.
+
+## CLI handoff
+
+The [plugin](../cmd/kubectl-kuigo/main.go) passes the caller's argument
+array to the app without a shell. Wails single-instance notifications carry
+subsequent launches and their working directories. Both paths validate the
+read-only grammar. A Go queue holds requests until React subscribes and
+drains them. Each request starts once in a fresh tab. The instance ID
+depends on the data directory so isolated demos stay separate.
 
 ## Execution and storage boundaries
 

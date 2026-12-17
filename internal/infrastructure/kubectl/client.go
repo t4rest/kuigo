@@ -1,4 +1,4 @@
-// Package kubectl constructs fixed arguments for Kubernetes reads and explicit pod exec.
+// Package kubectl constructs arguments for Kubernetes operations.
 package kubectl
 
 import (
@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/t4rest/kuigo/internal/modules/changes"
 	"github.com/t4rest/kuigo/internal/modules/kubernetes"
 	"github.com/t4rest/kuigo/internal/modules/sessions"
 )
@@ -106,6 +107,13 @@ func (c *Client) Contexts(ctx context.Context, dir string) ([]string, error) {
 }
 
 func (c *Client) Get(ctx context.Context, q kubernetes.Query) ([]byte, error) {
+	if os.Getenv("KUIGO_DEMO") == "1" {
+		return demo.get(ctx, c, q)
+	}
+	return c.get(ctx, q)
+}
+
+func (c *Client) get(ctx context.Context, q kubernetes.Query) ([]byte, error) {
 	if q.Watch {
 		return c.run(ctx, q.Directory, "get", "--raw="+podURL(q, ""), "--context="+q.Context)
 	}
@@ -164,12 +172,19 @@ func (c *Client) command(ctx context.Context, dir string, args ...string) (*exec
 }
 
 func (c *Client) run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return c.runInput(ctx, dir, nil, args...)
+}
+
+func (c *Client) runInput(ctx context.Context, dir string, input []byte, args ...string) ([]byte, error) {
 	cmd, err := c.command(ctx, dir, args...)
 	if err != nil {
 		return nil, err
 	}
 	stdout, stderr := limitedBuffer{limit: 32 << 20}, limitedBuffer{limit: 64 << 10}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 	err = cmd.Run()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -187,6 +202,10 @@ func (c *Client) run(ctx context.Context, dir string, args ...string) ([]byte, e
 func commandError(stderr string) error {
 	msg := strings.ToLower(stderr)
 	switch {
+	case strings.Contains(msg, "conflict"), strings.Contains(msg, "alreadyexists"), strings.Contains(msg, "precondition failed"):
+		return changes.ErrConflict
+	case strings.Contains(msg, "invalid"), strings.Contains(msg, "unprocessable entity"):
+		return errors.New("Kubernetes rejected this request. Check the manifest and immutable fields.")
 	case strings.Contains(msg, "forbidden"):
 		return errors.New("access denied. Check permissions for this resource.")
 	case strings.Contains(msg, "unauthorized"), strings.Contains(msg, "logged in"), strings.Contains(msg, "getting credentials"):
@@ -194,7 +213,7 @@ func commandError(stderr string) error {
 	case strings.Contains(msg, "context") && (strings.Contains(msg, "not exist") || strings.Contains(msg, "not found") || strings.Contains(msg, "not set") || strings.Contains(msg, "no context") || strings.Contains(msg, "cannot locate")):
 		return errors.New("Kubernetes context not found. Check --context and your kubeconfig.")
 	case strings.Contains(msg, "notfound"), strings.Contains(msg, "not found"):
-		return errors.New("resource not found. Refresh the list and try again.")
+		return changes.ErrMissing
 	case strings.Contains(msg, "previous terminated container"), strings.Contains(msg, "previous container"):
 		return errors.New("previous container logs are unavailable")
 	case strings.Contains(msg, "is waiting to start"):

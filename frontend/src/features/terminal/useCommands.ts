@@ -22,7 +22,14 @@ export function useCommands(pane: Pane, dispatch: Dispatch<Action>) {
 
   useEffect(() => () => active.current?.dispose(), []);
 
-  function run(input: string) {
+  useEffect(() => {
+    // Start only on the committed mount, after React's strict mode cleanup.
+    let mounted = true;
+    queueMicrotask(() => { if (mounted && pane.initialCommand) run(pane.initialCommand); });
+    return () => { mounted = false; };
+  }, []);
+
+  function run(input: string, scope = pane.scope) {
     if (active.current || !input.trim()) return;
     setError("");
     dispatch({ type: "history", id: paneID, input });
@@ -43,7 +50,7 @@ export function useCommands(pane: Pane, dispatch: Dispatch<Action>) {
     }
 
     setBlocks(previous => [...previous, { id, input }].slice(-maxBlocks));
-    active.current = subscribe(paneID, id, () => start(paneID, id, input, pane.scope), result => {
+    active.current = subscribe(paneID, id, () => start(paneID, id, input, scope), result => {
       if (finished(result.state)) active.current = null;
       if (result.directory && result.state === "success") {
         dispatch({ type: "scope", id: paneID, changes: { directory: result.directory } });

@@ -83,34 +83,7 @@ func TestLocalCLI(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	home := t.TempDir()
-	config := filepath.Join(home, "config")
-	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	contents := fmt.Sprintf(`apiVersion: v1
-kind: Config
-current-context: local-demo
-clusters:
-- name: fixture
-  cluster:
-    server: %s
-    certificate-authority-data: %s
-contexts:
-- name: local-demo
-  context:
-    cluster: fixture
-    namespace: demo
-    user: sample
-users:
-- name: sample
-  user:
-    token: test
-`, server.URL, base64.StdEncoding.EncodeToString(ca))
-	if err := os.WriteFile(config, []byte(contents), 0600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("KUBECONFIG", config)
-	t.Setenv("HOME", home)
-	t.Setenv("KUBECTL_KUBERC", "false")
+	home, config, contents := isolate(t, server)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	table, err := kubernetes.List(ctx, client, kubernetes.Query{Resource: "pods"})
@@ -168,4 +141,36 @@ users:
 	if err != nil || !bytes.Equal(unchanged, []byte(contents)) {
 		t.Fatal("kubeconfig was modified")
 	}
+}
+
+func isolate(t *testing.T, server *httptest.Server) (string, string, string) {
+	home := t.TempDir()
+	config := filepath.Join(home, "config")
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	contents := fmt.Sprintf(`apiVersion: v1
+kind: Config
+current-context: local-demo
+clusters:
+- name: fixture
+  cluster:
+    server: %s
+    certificate-authority-data: %s
+contexts:
+- name: local-demo
+  context:
+    cluster: fixture
+    namespace: demo
+    user: sample
+users:
+- name: sample
+  user:
+    token: test
+`, server.URL, base64.StdEncoding.EncodeToString(ca))
+	if err := os.WriteFile(config, []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBECONFIG", config)
+	t.Setenv("HOME", home)
+	t.Setenv("KUBECTL_KUBERC", "false")
+	return home, config, contents
 }

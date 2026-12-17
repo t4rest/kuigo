@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -17,8 +19,10 @@ import (
 	"github.com/t4rest/kuigo/internal/infrastructure/database"
 	"github.com/t4rest/kuigo/internal/infrastructure/kubectl"
 	"github.com/t4rest/kuigo/internal/infrastructure/logging"
+	"github.com/t4rest/kuigo/internal/modules/changes"
 	"github.com/t4rest/kuigo/internal/modules/commands"
 	"github.com/t4rest/kuigo/internal/modules/kubernetes"
+	"github.com/t4rest/kuigo/internal/modules/launcher"
 	"github.com/t4rest/kuigo/internal/modules/settings"
 	"github.com/t4rest/kuigo/internal/modules/terminal"
 )
@@ -26,6 +30,7 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+const launchEvent = "launch:ready"
 const resultEvent = "command:result"
 
 func main() {
@@ -55,9 +60,12 @@ func run() error {
 		})
 		return desktop.Run()
 	}
-	logger.Info("started", "version", config.Version)
 	prefs := settings.NewService(db)
 	application.RegisterEvent[commands.Result](resultEvent)
+	application.RegisterEvent[bool](launchEvent)
+	launches := &launcher.Queue{}
+	cwd, _ := os.Getwd()
+	launches.Add(os.Args, cwd)
 	client := func(ctx context.Context) (*kubectl.Client, error) {
 		current, err := prefs.Get(ctx)
 		if err != nil {
@@ -65,6 +73,7 @@ func run() error {
 		}
 		return kubectl.New(current.KubectlPath)
 	}
+	reviews := changes.New(func(ctx context.Context) (changes.Client, error) { return client(ctx) })
 	terminals := terminal.New(func(ctx context.Context, ref kubernetes.Ref, container string) (*exec.Cmd, error) {
 		c, err := client(ctx)
 		if err != nil {
@@ -78,6 +87,7 @@ func run() error {
 
 	// macOS can exit without returning from Run. Both paths share cleanup.
 	cleanup := sync.OnceFunc(func() {
+		reviews.Close()
 		terminals.Close()
 		service.Close()
 		if err := db.Close(); err != nil {
@@ -91,9 +101,24 @@ func run() error {
 	desktop := application.New(application.Options{
 		Name:        config.AppName,
 		Description: "A graphical Kubernetes terminal",
-		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: fmt.Sprintf("com.t4rest.kuigo.%x", sha256.Sum256([]byte(cfg.DataDir))),
+			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+				desktop := application.Get()
+				if launches.Add(data.Args, data.WorkingDir) {
+					desktop.Event.Emit(launchEvent, true)
+				}
+				if win, ok := desktop.Window.GetByName("main"); ok {
+					win.Show()
+					win.Focus()
+				}
+			},
+		},
+		Mac: application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 		Services: []application.Service{
 			application.NewService(app.NewSettingsService(prefs)),
+			application.NewService(&app.ChangeService{Changes: reviews}),
+			application.NewService(&app.LaunchService{Queue: launches}),
 			application.NewService(app.NewCommandService(service)),
 			application.NewService(app.NewTerminalService(terminals)),
 			application.NewService(app.NewResourceService(service)),
@@ -101,8 +126,9 @@ func run() error {
 		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		OnShutdown: cleanup,
 	})
+	logger.Info("started", "version", config.Version)
 	desktop.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: config.AppName, Width: 1160, Height: 780, MinWidth: 760, MinHeight: 520,
+		Name: "main", Title: config.AppName, Width: 1160, Height: 780, MinWidth: 760, MinHeight: 520,
 		Mac:              application.MacWindow{InvisibleTitleBarHeight: 48, TitleBar: application.MacTitleBarHiddenInset},
 		BackgroundColour: application.NewRGB(16, 19, 26),
 		URL:              "/",

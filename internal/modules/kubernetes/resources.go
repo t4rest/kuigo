@@ -72,9 +72,10 @@ type Container struct {
 
 type Details struct {
 	Row
-	Node       string      `json:"node"`
-	Containers []Container `json:"containers"`
-	YAML       string      `json:"yaml"`
+	ResourceVersion string      `json:"resourceVersion,omitempty"`
+	Node            string      `json:"node"`
+	Containers      []Container `json:"containers"`
+	YAML            string      `json:"yaml"`
 }
 
 type Reader interface {
@@ -208,7 +209,7 @@ func Inspect(ctx context.Context, client Reader, ref Ref) (Details, error) {
 	if err != nil {
 		return Details{}, invalidOutput
 	}
-	details := Details{Row: item.row(q), Node: item.Spec.NodeName, YAML: string(manifest)}
+	details := Details{Row: item.row(q), ResourceVersion: item.Metadata.ResourceVersion, Node: item.Spec.NodeName, YAML: string(manifest)}
 	for _, spec := range item.Spec.Containers {
 		c := Container{Name: spec.Name, Image: spec.Image, State: "Pending"}
 		for _, status := range item.Status.ContainerStatuses {
@@ -227,10 +228,10 @@ func Inspect(ctx context.Context, client Reader, ref Ref) (Details, error) {
 type object struct {
 	Kind     string
 	Metadata struct {
-		Name, Namespace, UID string
-		CreationTimestamp    time.Time
-		DeletionTimestamp    *time.Time
-		Labels               map[string]string
+		Name, Namespace, UID, ResourceVersion string
+		CreationTimestamp                     time.Time
+		DeletionTimestamp                     *time.Time
+		Labels                                map[string]string
 	}
 	Spec struct {
 		NodeName, Type, ClusterIP string

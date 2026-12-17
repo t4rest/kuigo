@@ -13,6 +13,7 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "command:result": commands$0.Result;
+            "launch:ready": boolean;
         }
     }
 }

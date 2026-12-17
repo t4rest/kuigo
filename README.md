@@ -9,8 +9,11 @@ KuiGo was inspired by [Kui](https://github.com/kubernetes-retired/kui)
 and its approach to combining a command line with interactive results.
 This implementation uses Go, Wails v3, React, and TypeScript.
 
-## What works in V0.4
+## What works in V0.5
 
+- Compare a manifest with the live resource. Review and confirm an apply,
+  an edit, or a deletion before KuiGo submits the change.
+- Run `kubectl kuigo get pods` to open a query in a new KuiGo tab.
 - Open a local shell in any pane, run pipelines and editors, paste with
   ⌘V, and interrupt the foreground process with Ctrl+C.
 - Select a pod and open **Containers** to start an interactive `/bin/sh`
@@ -112,6 +115,57 @@ original command text with the pane's current defaults.
 | Ctrl+C | Cancel the active command or clear the input |
 | Esc | Close details and return to the prompt |
 
+## Review a change
+
+Start with `make demo`. Run `k get deployments -n demo`, select **api**, and
+choose **Edit YAML**. Change `spec.replicas` from 3 to 5 and click **Review edit**.
+Check the context, namespace, and diff. Choose **Cancel** to discard the
+review or **Confirm edit** to submit it and load a new table. Demo changes
+are kept in memory until the app closes.
+
+The **Diff or apply manifest** button beside the pane directory accepts one
+YAML or JSON resource up to 1 MiB. Paste it or use **Load file**. Supported
+kinds are Pod, Service, Deployment, Namespace, and Node. Try this in the demo.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: demo
+spec:
+  replicas: 5
+```
+
+**Diff only** displays the proposed changes. **Review apply** prepares a
+server-side apply for an existing resource or a create for a missing one.
+Outside demo mode, previewing a manifest or edit uses a Kubernetes server
+dry run and requires the corresponding permissions. Editing replaces the
+selected object. To **Delete**, review the object and type its name to enable
+confirmation. A deletion can also remove dependent resources.
+
+A confirmation expires after five minutes and can be used once. If the
+object changed, refresh the list and start a new review. Earlier tables
+remain snapshots. A successful submission opens a fresh result in the
+reviewed scope. If the pane is busy, that result opens in a new tab.
+
+## Launch from kubectl
+
+From the repository, build the app and add the plugin to the current shell.
+
+```sh
+make package
+export PATH="$PWD/bin:$PATH"
+kubectl kuigo get pods
+kubectl kuigo get deployments -n demo -l 'app in (api, worker)'
+```
+
+The launcher opens the packaged app or sends a query to the running instance.
+It preserves argument boundaries and the caller's working directory. It
+accepts the graphical prompt's supported Kubernetes reads. A running app
+uses its own kubeconfig and preferences. This plugin leaves `kubectl kui`
+in place. Set `KUIGO_APP` to a different `.app` bundle path if needed.
+
 ## Interactive shells
 
 Choose the terminal icon **Open local shell** next to the pane directory.
@@ -154,7 +208,8 @@ Review them before sharing.
 | `make test` | Run Go and React tests offline |
 | `go test -race ./...` | Check Go concurrency |
 | `make build` | Compile the desktop binary |
-| `make package` | Create and verify the macOS app bundle |
+| `make plugin` | Build `bin/kubectl-kuigo` |
+| `make package` | Build the plugin and verify the macOS app bundle |
 
 To test the installed CLI against a temporary local API server with its
 own kubeconfig, run the optional integration test.

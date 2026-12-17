@@ -411,3 +411,35 @@ dialog [aria-pressed=true] { color: var(--primary); background: var(--tint); box
   .shell-heading { gap: 4px; padding-inline: 6px; }
   .shell-heading > svg { display: none; }
 }
+
+.resource-actions, .change-actions, .change-heading, .change-target, .change-success, .file-label {
+  display: flex; align-items: center; gap: 10px;
+}
+.resource-actions { margin-top: 20px; }
+.change-dialog { width: min(760px, 92vw); max-height: 90vh; font-size: 14px; }
+.change-dialog[open] { display: flex; flex-direction: column; gap: 16px; }
+.change-heading, .change-success { justify-content: space-between; }
+.change-heading h2 { font-weight: 600; font-size: 18px; }
+.change-heading h3 { font-weight: 600; }
+.change-heading span, .change-heading label { font-size: 13px; color: var(--muted-foreground); }
+.change-target {
+  flex-wrap: wrap; padding: 10px 14px; border-radius: 8px; background: var(--surface-muted);
+  font: 12px var(--font-mono); overflow-wrap: anywhere; user-select: text;
+}
+.change-target code { margin-left: auto; color: var(--primary); }
+.change-dialog textarea, .change-diff, .change-dialog input[type=text], .change-dialog input:not([type]) {
+  background: var(--background); color: var(--foreground); border: 1px solid var(--border);
+  border-radius: 8px; font: 13px/1.65 var(--font-mono); user-select: text; padding: 12px;
+}
+.change-dialog textarea, .change-diff { height: min(46vh, 430px); min-height: 90px; resize: none; overflow: auto; }
+.change-dialog input:not([type]) { display: block; margin-top: 6px; width: 100%; padding-block: 7px; }
+.change-diff { white-space: pre-wrap; }
+.change-diff span { display: block; }
+.change-diff .addition { color: var(--primary); background: var(--tint); }
+.change-diff .removal { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
+.file-label { cursor: pointer; gap: 5px; }
+.file-label:hover { color: var(--primary); }
+.change-actions { justify-content: flex-end; }
+.change-actions span { margin-right: auto; color: var(--muted-foreground); }
+.change-actions .delete-button { background: var(--danger); color: var(--background); }
+.change-success { padding: 9px 15px; color: var(--primary); background: var(--tint); font-size: 13px; }

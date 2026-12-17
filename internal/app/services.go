@@ -5,8 +5,10 @@ import (
 	"context"
 	"time"
 
+	"github.com/t4rest/kuigo/internal/modules/changes"
 	"github.com/t4rest/kuigo/internal/modules/commands"
 	"github.com/t4rest/kuigo/internal/modules/kubernetes"
+	"github.com/t4rest/kuigo/internal/modules/launcher"
 	"github.com/t4rest/kuigo/internal/modules/settings"
 	"github.com/t4rest/kuigo/internal/modules/terminal"
 )
@@ -51,6 +53,20 @@ func (s *TerminalService) Resize(id string, cols, rows uint16) error {
 	return s.manager.Resize(id, cols, rows)
 }
 func (s *TerminalService) Stop(id string) { s.manager.Stop(id) }
+
+type LaunchService struct{ Queue *launcher.Queue }
+
+func (s *LaunchService) Take() []launcher.Request { return s.Queue.Take() }
+
+type ChangeService struct{ Changes *changes.Service }
+
+func (s *ChangeService) Preview(ctx context.Context, req changes.Request) (changes.Preview, error) {
+	return s.Changes.Preview(ctx, req)
+}
+func (s *ChangeService) Confirm(ctx context.Context, token string) error {
+	return s.Changes.Confirm(ctx, token)
+}
+func (s *ChangeService) Cancel(token string) { s.Changes.Cancel(token) }
 
 type SettingsService struct{ service *settings.Service }
 

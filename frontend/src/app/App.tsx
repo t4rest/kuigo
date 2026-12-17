@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useState } from "react";
 import { Columns2, Plus, Rows2, Settings2, ShieldCheck, SquareTerminal, X } from "lucide-react";
+import { listen } from "../api/launch";
 import { errorMessage } from "../api/settings";
 import { dragStyle } from "../components/DragRegion";
 import { Button } from "../components/ui/button";
@@ -13,6 +14,10 @@ export default function App() {
   const settings = useSettings();
   const [state, dispatch] = useReducer(workspace, initial);
   const [showSettings, setShowSettings] = useState(false);
+  const [launchError, setLaunchError] = useState("");
+  useEffect(() => listen(({ input, directory }) => {
+    dispatch({ type: "new", input, scope: { context: "", namespace: "", directory } });
+  }, err => setLaunchError(errorMessage(err))), []);
   const { tabs, selected } = state;
   const layouts = tabs.map(tab => ({ ...tab, panes: positions(tab.layout) }));
 
@@ -74,6 +79,7 @@ export default function App() {
         <Button size="icon" variant="ghost" aria-label="New tab" title="New tab (⌘T)"
           onClick={() => dispatch({ type: "new" })}><Plus size={16} /></Button>
       </nav>
+      {launchError && <div role="alert" className="notice danger">{launchError}</div>}
       {settings.error && <div role="alert" className="notice danger">{errorMessage(settings.error)}</div>}
       <main>
         {layouts.map(tab => {
@@ -99,7 +105,7 @@ export default function App() {
           <span><kbd>⌃ C</kbd> Interrupt</span>
           <span><kbd>⌃ D</kbd> EOF</span>
         </> : <>
-          <ShieldCheck size={14} /> Read-only
+          <ShieldCheck size={14} /> Review before write
           <span className="ml-auto"><kbd>⌘ L</kbd> Focus prompt</span>
           <span><kbd>Tab</kbd> Complete</span>
           <span><kbd>↑ ↓</kbd> History</span>

@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Box, SquareTerminal, X } from "lucide-react";
-import { inspect, type Ref } from "../../api/commands";
+import { inspect, type Details, type Ref } from "../../api/commands";
 import { errorMessage } from "../../api/settings";
 import { Button } from "../../components/ui/button";
 import { PodLogs, ResourceEvents, type LogControl } from "./Activity";
 import { age, ResourceStatus } from "./ResourceTable";
 
-export function Sidecar({ row, close, paneID, stopLogs, exec }: LogControl & { row: Ref; close: () => void; exec: (container: string) => void }) {
+export function Sidecar({ row, close, paneID, stopLogs, exec, change }: LogControl & { change: (mode: "edit" | "delete", details: Details) => void; row: Ref; close: () => void; exec: (container: string) => void }) {
   const [view, setView] = useState("Summary");
   const { data, error, isPending } = useQuery({
     queryKey: ["inspect", row.context, row.namespace, row.resource, row.name, row.uid, row.directory],
@@ -65,6 +65,10 @@ export function Sidecar({ row, close, paneID, stopLogs, exec }: LogControl & { r
           {data.namespace && <><dt>Namespace</dt><dd>{data.namespace}</dd></>}
           <dt>UID</dt><dd>{data.uid}</dd>
         </dl>}
+        {(view === "Summary" || view === "YAML") && <div className="resource-actions">
+          <Button size="sm" variant="secondary" onClick={() => change("edit", data)}>Edit YAML</Button>
+          <Button size="sm" variant="ghost" className="danger" onClick={() => change("delete", data)}>Delete</Button>
+        </div>}
         {view === "Containers" && data.containers?.map(container =>
           <section key={container.name} className="container-info">
             <h3>{container.name}</h3>

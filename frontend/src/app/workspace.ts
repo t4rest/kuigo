@@ -1,13 +1,13 @@
 import type { ShellTarget } from "../features/terminal/Shell";
 import type { Scope } from "../api/commands";
 
-export type Pane = { id: string; scope: Scope; history: string[]; shell?: ShellTarget };
+export type Pane = { id: string; scope: Scope; history: string[]; initialCommand?: string; shell?: ShellTarget };
 type Direction = "right" | "below";
 type Layout = Pane | { direction: Direction; first: Layout; second: Layout };
 type Tab = { id: number; active: string; layout: Layout };
 type Workspace = { tabs: Tab[]; selected: number; next: number };
 export type Action =
-  | { type: "new" }
+  | { type: "new"; input?: string; scope?: Scope }
   | { type: "select"; id: number }
   | { type: "closeTab"; id: number }
   | { type: "focus"; id: string }
@@ -17,10 +17,10 @@ export type Action =
   | { type: "shell"; id: string; target?: ShellTarget }
   | { type: "history"; id: string; input?: string };
 
-function newTab(id: number): Tab {
+function newTab(id: number, initialCommand?: string, defaults?: Scope): Tab {
   const active = "pane-" + id;
-  const scope = { context: "", namespace: "", directory: "" };
-  return { id, active, layout: { id: active, scope, history: [] } };
+  const scope = defaults ?? { context: "", namespace: "", directory: "" };
+  return { id, active, layout: { id: active, scope, history: [], initialCommand } };
 }
 
 export const initial: Workspace = { tabs: [newTab(1)], selected: 1, next: 2 };
@@ -36,7 +36,7 @@ function edit(layout: Layout, id: string, apply: (pane: Pane) => Layout | null):
 export function workspace(state: Workspace, action: Action): Workspace {
   const { next, selected, tabs } = state;
   if (action.type === "new") {
-    return { tabs: [...tabs, newTab(next)], selected: next, next: next + 1 };
+    return { tabs: [...tabs, newTab(next, action.input, action.scope)], selected: next, next: next + 1 };
   }
   if (action.type === "select") return { ...state, selected: action.id };
   if (action.type === "closeTab") {

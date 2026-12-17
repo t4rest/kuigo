@@ -28,6 +28,7 @@ export interface Details {
     "available": number;
     "roles": string;
     "version": string;
+    "resourceVersion"?: string;
     "node": string;
     "containers": Container[] | null;
     "yaml": string;

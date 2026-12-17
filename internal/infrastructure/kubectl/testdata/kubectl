@@ -97,7 +97,7 @@ emit() {
   if [ -n "${namefilter:-}" ] && [ "$namefilter" != "$2" ]; then return; fi
   if [ -n "$name" ] && [ "$name" != "$2" ]; then return; fi
   if [ -n "$selector" ] && [ "$selector" != "app=$4" ]; then return; fi
-  printf '%s{"apiVersion":"%s","kind":"%s","metadata":{"name":"%s","uid":"%s-%s-%s","namespace":"%s","labels":{"app":"%s"},"creationTimestamp":"2026-10-20T12:34:00Z"},%s}' "$printed" "$version" "$1" "$2" "$1" "$2" "$3" "$3" "$4" "$5"
+  printf '%s{"apiVersion":"%s","kind":"%s","metadata":{"resourceVersion":"1","name":"%s","uid":"%s-%s-%s","namespace":"%s","labels":{"app":"%s"},"creationTimestamp":"2026-10-20T12:34:00Z"},%s}' "$printed" "$version" "$1" "$2" "$1" "$2" "$3" "$3" "$4" "$5"
   printed=","
 }
 namespaced() {

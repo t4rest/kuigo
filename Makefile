@@ -3,7 +3,7 @@ WAILS ?= wails3
 WAILS_VERSION := v3.1.0
 WAILS_VITE_PORT ?= 9255
 
-.PHONY: setup dev build package run demo test test-go test-frontend bindings
+.PHONY: plugin setup dev build package run demo test test-go test-frontend bindings
 
 setup:
 	@if [ "$$($(WAILS) version 2>&1)" != "$(WAILS_VERSION)" ]; then \
@@ -17,7 +17,10 @@ dev:
 build:
 	$(WAILS) build
 
-package:
+plugin:
+	go build -buildvcs=false -trimpath -o bin/kubectl-kuigo ./cmd/kubectl-kuigo
+
+package: plugin
 	$(WAILS) package
 
 run: package
