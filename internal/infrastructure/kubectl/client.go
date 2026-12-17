@@ -1,4 +1,4 @@
-// Package kubectl invokes a local executable with fixed read-only operations.
+// Package kubectl constructs fixed arguments for Kubernetes reads and explicit pod exec.
 package kubectl
 
 import (
@@ -35,6 +35,31 @@ func New(path string) (*Client, error) {
 		}
 	}
 	return nil, errors.New("kubectl was not found. Install it or enter its full path in Settings.")
+}
+
+// PodShell verifies the exact selection again before starting the interactive
+// command. The PTY manager owns the process lifetime after the lookup.
+func (c *Client) PodShell(ctx context.Context, ref kubernetes.Ref, container string) (*exec.Cmd, error) {
+	if ref.Resource != "pods" || !kubernetes.ValidNamespace(container) {
+		return nil, errors.New("choose a pod and container")
+	}
+	details, err := kubernetes.Inspect(ctx, c, ref)
+	if err != nil {
+		return nil, err
+	}
+	for _, candidate := range details.Containers {
+		if candidate.Name != container {
+			continue
+		}
+		dir, err := sessions.Directory(ref.Directory, "")
+		if err != nil {
+			return nil, err
+		}
+		cmd := exec.Command(c.path, "exec", "--context="+ref.Context, "-n", ref.Namespace, ref.Name, "-c", container, "-it", "--", "/bin/sh")
+		cmd.Dir = dir
+		return cmd, nil
+	}
+	return nil, errors.New("container no longer exists in this pod")
 }
 
 func executable(path string) bool {

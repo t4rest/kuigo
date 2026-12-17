@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Box, X } from "lucide-react";
+import { Box, SquareTerminal, X } from "lucide-react";
 import { inspect, type Ref } from "../../api/commands";
 import { errorMessage } from "../../api/settings";
 import { Button } from "../../components/ui/button";
 import { PodLogs, ResourceEvents, type LogControl } from "./Activity";
 import { age, ResourceStatus } from "./ResourceTable";
 
-export function Sidecar({ row, close, paneID, stopLogs }: LogControl & { row: Ref; close: () => void }) {
+export function Sidecar({ row, close, paneID, stopLogs, exec }: LogControl & { row: Ref; close: () => void; exec: (container: string) => void }) {
   const [view, setView] = useState("Summary");
   const { data, error, isPending } = useQuery({
     queryKey: ["inspect", row.context, row.namespace, row.resource, row.name, row.uid, row.directory],
@@ -74,6 +74,8 @@ export function Sidecar({ row, close, paneID, stopLogs }: LogControl & { row: Re
               <dt>Ready</dt><dd>{container.ready ? "Yes" : "No"}</dd>
               <dt>Restarts</dt><dd>{container.restarts}</dd>
             </dl>
+            <Button size="sm" variant="secondary" className="mt-4" aria-label={"Open shell in " + container.name}
+              onClick={() => exec(container.name)}><SquareTerminal size={14} /> Open /bin/sh</Button>
           </section>
         )}
         {view === "YAML" && <pre aria-label={kind + " YAML"}>{data.yaml}</pre>}

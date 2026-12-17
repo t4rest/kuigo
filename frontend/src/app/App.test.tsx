@@ -3,9 +3,37 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import * as api from "../api/commands";
+import * as pty from "../api/terminal";
 import * as settings from "../api/settings";
 import App from "./App";
 
+vi.mock("../api/terminal", () => ({
+  open: vi.fn(), read: vi.fn(), stop: vi.fn(), resize: vi.fn(), write: vi.fn(),
+}));
+vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit() {} } }));
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    cols = 80;
+    rows = 24;
+    options = {};
+    element?: HTMLElement;
+    input?: (data: string) => void;
+    onData(callback: (data: string) => void) {
+      this.input = callback;
+      return { dispose() {} };
+    }
+    onResize() { return { dispose() {} }; }
+    open(element: HTMLElement) { this.element = element; }
+    paste(data: string) { this.input?.(data); }
+    loadAddon() {}
+    focus() {}
+    dispose() {}
+    write(data: Uint8Array, done: () => void) {
+      this.element!.textContent = new TextDecoder().decode(data);
+      done();
+    }
+  },
+}));
 vi.mock("../api/commands", () => ({
   start: vi.fn(),
   cancel: vi.fn(),
@@ -35,6 +63,11 @@ function receive(result: api.Result) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.mocked(pty.open).mockResolvedValue(undefined);
+  vi.mocked(pty.write).mockResolvedValue(undefined);
+  vi.mocked(pty.stop).mockResolvedValue(undefined);
+  vi.mocked(pty.read).mockImplementation(() => new Promise(() => {}));
   vi.mocked(settings.getSettings).mockResolvedValue({ theme: "dark", kubectlPath: "" });
   vi.mocked(settings.updateSettings).mockImplementation(async prefs => prefs);
   vi.mocked(api.onResult).mockImplementation(fn => {
@@ -361,4 +394,60 @@ it("preserves log output on failure and cleans up both subscriptions when closin
   await waitFor(() => expect(api.cancel).toHaveBeenCalledWith("pane-2", follow));
   expect(api.cancel).toHaveBeenCalledWith("pane-2", watch);
   expect(listeners.size).toBe(0);
+});
+
+it("offers an unsupported command for review without submitting it to the shell", async () => {
+  const { user, prompt } = setup();
+  await user.type(prompt, "echo hello | cat{Enter}");
+  complete({ state: "failed", message: "unsupported", offerShell: true, table: null });
+  expect(pty.open).not.toHaveBeenCalled();
+  vi.mocked(pty.read).mockResolvedValueOnce({ directory: "/tmp/my project", data: btoa("ready"), exited: false, code: 0 });
+  await user.click(screen.getByRole("button", { name: "Open in local shell" }));
+  expect(await screen.findByText("/tmp/my project")).toBeVisible();
+  expect(screen.getByText("ready")).toBeVisible();
+  const { id } = vi.mocked(pty.open).mock.calls[0][0];
+  expect(pty.write).toHaveBeenCalledWith(id, "echo hello | cat");
+  expect(pty.write).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: /Interrupt/ }));
+  await waitFor(() => expect(pty.write).toHaveBeenLastCalledWith(id, "\x03"));
+  await user.click(screen.getByRole("button", { name: "Close shell" }));
+  expect(pty.stop).toHaveBeenCalledWith(id);
+  expect(screen.getByRole("textbox", { name: "Command" })).toHaveFocus();
+  expect(screen.getByText("echo hello | cat")).toBeVisible();
+});
+
+it("keeps the active shell across tab switches and gives a split a separate process", async () => {
+  const { user } = setup();
+  await user.click(screen.getByRole("button", { name: "Open local shell" }));
+  await screen.findByText("Shell active");
+  await user.click(screen.getByRole("button", { name: "New tab" }));
+  await user.click(screen.getByRole("button", { name: "Tab 1" }));
+  await user.click(screen.getByRole("button", { name: "Split right" }));
+  expect(pty.stop).not.toHaveBeenCalled();
+  expect(pty.open).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "Open local shell" }));
+  await waitFor(() => expect(pty.open).toHaveBeenCalledTimes(2));
+  const [left, right] = vi.mocked(pty.open).mock.calls.map(([req]) => req.id);
+  expect(left).not.toBe(right);
+  await user.click(screen.getAllByRole("button", { name: "Close pane" })[1]);
+  expect(pty.stop).toHaveBeenCalledWith(right);
+  expect(pty.stop).not.toHaveBeenCalledWith(left);
+  await user.click(screen.getByRole("button", { name: "Close tab 1" }));
+  expect(pty.stop).toHaveBeenCalledWith(left);
+});
+
+it("starts exec for the selected container and reports its exit status", async () => {
+  const { user, prompt } = setup();
+  await user.type(prompt, "k get pods -A{Enter}");
+  complete({ table: { ...table, namespace: "*" } });
+  await user.click(screen.getByText("worker-02"));
+  await user.click(await screen.findByRole("button", { name: "Containers" }));
+  expect(pty.open).not.toHaveBeenCalled();
+  vi.mocked(pty.read).mockResolvedValueOnce({ directory: "", data: "", exited: true, code: 12 });
+  await user.click(screen.getByRole("button", { name: "Open shell in main" }));
+  expect(await screen.findByText("Exited · 12")).toBeVisible();
+  expect(pty.open).toHaveBeenCalledWith(expect.objectContaining({ pod: worker, container: "main" }));
+  expect(screen.getByText("local-demo / demo / worker-02 / main")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  expect(screen.getByRole("table")).toBeVisible();
 });

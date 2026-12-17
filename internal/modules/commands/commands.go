@@ -14,14 +14,15 @@ import (
 )
 
 type Result struct {
-	Text      string            `json:"text"`
-	Directory string            `json:"directory"`
-	PaneID    string            `json:"paneID"`
-	RunID     string            `json:"runID"`
-	Sequence  int               `json:"sequence"`
-	State     string            `json:"state"`
-	Message   string            `json:"message"`
-	Table     *kubernetes.Table `json:"table"`
+	OfferShell bool              `json:"offerShell,omitempty"`
+	Text       string            `json:"text"`
+	Directory  string            `json:"directory"`
+	PaneID     string            `json:"paneID"`
+	RunID      string            `json:"runID"`
+	Sequence   int               `json:"sequence"`
+	State      string            `json:"state"`
+	Message    string            `json:"message"`
+	Table      *kubernetes.Table `json:"table"`
 }
 
 type OpenReader func(context.Context) (kubernetes.Reader, error)
@@ -113,6 +114,7 @@ func (s *Service) execute(ctx context.Context, input string, scope kubernetes.Sc
 	}
 	query, err := parse(args, scope)
 	if err != nil {
+		result.OfferShell = true
 		return err
 	}
 	return s.query(ctx, query, "", result)

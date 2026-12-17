@@ -38,5 +38,5 @@ bindings:
 demo: package
 	@set -e; dir=$$(mktemp -d); \
 	PATH="$(CURDIR)/internal/infrastructure/kubectl/testdata:/usr/bin:/bin" \
-	KUBECONFIG="$$dir/config" KUIGO_DATA_DIR="$$dir" KUIGO_DB_PATH="$$dir/demo.db" \
+	KUIGO_DEMO=1 KUBECONFIG="$$dir/config" KUIGO_DATA_DIR="$$dir" KUIGO_DB_PATH="$$dir/demo.db" \
 	KUIGO_LOG_DIR="$$dir" bin/kuigo.app/Contents/MacOS/kuigo

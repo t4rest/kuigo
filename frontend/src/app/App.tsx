@@ -16,6 +16,9 @@ export default function App() {
   const { tabs, selected } = state;
   const layouts = tabs.map(tab => ({ ...tab, panes: positions(tab.layout) }));
 
+  const current = layouts.find(tab => tab.id === selected)!;
+  const shell = current.panes.find(item => item.pane.id === current.active)?.pane.shell;
+
   useEffect(() => {
     if (showSettings) return;
     function keydown(event: KeyboardEvent) {
@@ -56,7 +59,8 @@ export default function App() {
           const { panes } = tab;
           const active = panes.find(({ pane }) => pane.id === tab.active)!.pane;
           const { context, namespace } = active.scope;
-          const label = (context || "Terminal " + tab.id) + (namespace ? " / " + namespace : "");
+          const label = active.shell ? (active.shell.pod?.name ?? "Local shell") :
+            (context || "Terminal " + tab.id) + (namespace ? " / " + namespace : "");
           return <div key={tab.id} className="tab" data-current={selected === tab.id}>
             <button aria-pressed={selected === tab.id} title={label} aria-label={"Tab " + tab.id}
               ref={el => { if (selected === tab.id) el?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }}
@@ -89,11 +93,18 @@ export default function App() {
         })}
       </main>
       <footer>
-        <ShieldCheck size={14} /> Read-only
-        <span className="ml-auto"><kbd>⌘ L</kbd> Focus prompt</span>
-        <span><kbd>Tab</kbd> Complete</span>
-        <span><kbd>↑ ↓</kbd> History</span>
-        <span><kbd>⌃ C</kbd> Cancel</span>
+        {shell ? <>
+          <SquareTerminal size={14} /> {shell.pod ? "Pod exec" : "Local shell"}
+          <span className="ml-auto"><kbd>⌘ V</kbd> Paste</span>
+          <span><kbd>⌃ C</kbd> Interrupt</span>
+          <span><kbd>⌃ D</kbd> EOF</span>
+        </> : <>
+          <ShieldCheck size={14} /> Read-only
+          <span className="ml-auto"><kbd>⌘ L</kbd> Focus prompt</span>
+          <span><kbd>Tab</kbd> Complete</span>
+          <span><kbd>↑ ↓</kbd> History</span>
+          <span><kbd>⌃ C</kbd> Cancel</span>
+        </>}
       </footer>
       {showSettings && settings.data && <Preferences initial={settings.data} close={() => setShowSettings(false)} />}
     </div>

@@ -5,6 +5,17 @@ if [ -n "${KUIGO_TEST_RECORD:-}" ]; then
   printf '%s\n' "$*" >> "$KUIGO_TEST_RECORD"
 fi
 case "$1" in
+  exec)
+    printf 'Demo container %s/%s · %s\nOffline simulation. Try pwd, whoami, or exit.\n' "$5" "$6" "$8"
+    while printf '$ ' && IFS= read -r line; do
+      case "$line" in
+        pwd) echo /app ;;
+        whoami) echo demo ;;
+        exit) exit 0 ;;
+        *) echo 'Demo supports pwd, whoami, and exit.' ;;
+      esac
+    done
+    exit ;;
   logs)
     pod=$2
     container=$7

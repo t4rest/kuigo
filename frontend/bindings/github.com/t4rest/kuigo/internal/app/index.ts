@@ -4,8 +4,10 @@
 import * as CommandService from "./commandservice.js";
 import * as ResourceService from "./resourceservice.js";
 import * as SettingsService from "./settingsservice.js";
+import * as TerminalService from "./terminalservice.js";
 export {
     CommandService,
     ResourceService,
-    SettingsService
+    SettingsService,
+    TerminalService
 };

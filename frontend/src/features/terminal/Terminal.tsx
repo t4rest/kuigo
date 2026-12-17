@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent } from "react";
-import { ArrowUpLeft, Box, ChevronRight, CornerDownLeft, Eraser, Layers, Network, Square, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent } from "react";
+import { ArrowUpLeft, Box, ChevronRight, CornerDownLeft, Eraser, Layers, Network, Square, SquareTerminal, X } from "lucide-react";
 import type { Action, Pane } from "../../app/workspace";
 import cluster from "../../app/cluster.svg";
 import { Button } from "../../components/ui/button";
@@ -8,6 +8,8 @@ import { ScopePicker } from "./ScopePicker";
 import { Transcript, type Selection } from "./Transcript";
 import { completions } from "./completion";
 import { useCommands } from "./useCommands";
+
+const Shell = lazy(() => import("./Shell"));
 
 const examples = [
   { icon: Box, label: "Current namespace", command: "kubectl get pods" },
@@ -24,7 +26,11 @@ interface Props {
 }
 
 export function Terminal({ pane, active, split, style, dispatch }: Props) {
-  const { id, scope, history } = pane;
+  const { id, scope, history, shell } = pane;
+  function openShell(draft?: string) {
+    select(undefined);
+    dispatch({ type: "shell", id, target: { directory: scope.directory, draft } });
+  }
   const { blocks, pending, run, stop, clear, error } = useCommands(pane, dispatch);
   const [selection, select] = useState<Selection>();
   const stopLogs = useRef<(() => void) | null>(null);
@@ -50,14 +56,14 @@ export function Terminal({ pane, active, split, style, dispatch }: Props) {
   }
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || shell) return;
     const pane = prompt.current?.closest(".pane");
     if (!pane?.contains(document.activeElement)) focus();
     pane?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [active]);
+  }, [active, shell]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || shell) return;
     function keydown(event: globalThis.KeyboardEvent) {
       if (event.key === "Escape") dismiss();
       if (event.ctrlKey && event.key.toLowerCase() === "c") {
@@ -73,7 +79,7 @@ export function Terminal({ pane, active, split, style, dispatch }: Props) {
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [active, pending, stop]);
+  }, [active, pending, stop, shell]);
 
   useEffect(() => {
     if (!selection) return;
@@ -114,58 +120,68 @@ export function Terminal({ pane, active, split, style, dispatch }: Props) {
   return <section className="pane" style={style} data-active={active} aria-label={"Terminal " + id}
     onFocusCapture={() => { if (!active) dispatch({ type: "focus", id }); }}
     onPointerDown={() => { if (!active) dispatch({ type: "focus", id }); }}>
-    <div className="pane-tools">
-      <ScopePicker field="context" scope={scope} choose={context => {
-        dispatch({ type: "scope", id, changes: { context, namespace: "" } });
-        focus();
-      }} />
-      <ScopePicker field="namespace" scope={scope} choose={namespace => {
-        dispatch({ type: "scope", id, changes: { namespace } });
-        focus();
-      }} />
-      <span className="cwd" title={scope.directory || "Home directory"}>{scope.directory || "~"}</span>
-      {!!history.length && <Button size="icon" variant="ghost" aria-label="Clear history" title="Clear history"
-        disabled={pending} onClick={() => { clear(); change(""); dismiss(); }}><Eraser size={15} /></Button>}
-      {split && <Button size="icon" variant="ghost" aria-label="Close pane" title="Close pane"
-        onClick={() => dispatch({ type: "close", id })}><X size={15} /></Button>}
-    </div>
-    {error && <div role="alert" className="notice danger">{error}</div>}
-    <div className="pane-content">
-      <div className={empty ? "terminal welcome" : "terminal"}>
-        {empty ? <div className="welcome-heading">
-          <img alt="" src={cluster} />
-          <h1>Kubernetes terminal</h1>
-          <p>List resources and select a row to inspect its details.</p>
-        </div> : <Transcript blocks={blocks} pending={pending} selection={selection} select={select} rerun={submit} />}
-        <form className="prompt" onSubmit={event => { event.preventDefault(); submit(input); }}
-          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) suggest([]); }}>
-          <ChevronRight size={22} strokeWidth={2.6} className="text-primary" />
-          <input ref={prompt} aria-label="Command" value={input}
-            placeholder="kubectl get pods" spellCheck={false} autoComplete="off" autoCapitalize="off"
-            onChange={event => change(event.target.value)} onKeyDown={promptKey} />
-          {pending ?
-            <Button type="button" variant="secondary" size="sm" onClick={() => void stop()}>
-              <Square size={12} fill="currentColor" /> Stop
-            </Button> :
-            <Button type="submit" size="sm" disabled={!input.trim()}>
-              Run <CornerDownLeft size={14} />
-            </Button>}
-          {!!suggestions.length && <div className="completions">
-            {suggestions.map(item => <button key={item} type="button"
-              onMouseDown={event => event.preventDefault()}
-              onClick={() => { change(item + " "); focus(); }}>{item}</button>)}
-          </div>}
-        </form>
-        {empty && <div className="examples">
-          <h2>Command examples</h2>
-          {examples.map(({ icon: Icon, label, command }) =>
-            <button key={command} onClick={() => { change(command); focus(); }}>
-              <Icon size={16} /><span>{label}</span><code>{command}</code><ArrowUpLeft size={15} />
-            </button>
-          )}
-        </div>}
+    {shell ? <Suspense fallback={<p className="notice">Opening terminal…</p>}>
+      <Shell target={shell} active={active} close={() => dispatch({ type: "shell", id })}
+        closePane={split ? () => dispatch({ type: "close", id }) : undefined} />
+    </Suspense> : <>
+      <div className="pane-tools">
+        <ScopePicker field="context" scope={scope} choose={context => {
+          dispatch({ type: "scope", id, changes: { context, namespace: "" } });
+          focus();
+        }} />
+        <ScopePicker field="namespace" scope={scope} choose={namespace => {
+          dispatch({ type: "scope", id, changes: { namespace } });
+          focus();
+        }} />
+        <span className="cwd" title={scope.directory || "Home directory"}>{scope.directory || "~"}</span>
+        <Button size="icon" variant="ghost" aria-label="Open local shell" title="Open local shell"
+          onClick={() => openShell()}><SquareTerminal size={16} /></Button>
+        {!!history.length && <Button size="icon" variant="ghost" aria-label="Clear history" title="Clear history"
+          disabled={pending} onClick={() => { clear(); change(""); dismiss(); }}><Eraser size={15} /></Button>}
+        {split && <Button size="icon" variant="ghost" aria-label="Close pane" title="Close pane"
+          onClick={() => dispatch({ type: "close", id })}><X size={15} /></Button>}
       </div>
-      {selection && <Sidecar paneID={id} stopLogs={stopLogs} key={selection.block + selection.row.uid} row={selection.row} close={dismiss} />}
-    </div>
+      {error && <div role="alert" className="notice danger">{error}</div>}
+      <div className="pane-content">
+        <div className={empty ? "terminal welcome" : "terminal"}>
+          {empty ? <div className="welcome-heading">
+            <img alt="" src={cluster} />
+            <h1>Kubernetes terminal</h1>
+            <p>List resources and select a row to inspect its details.</p>
+          </div> : <Transcript blocks={blocks} pending={pending} selection={selection} select={select} rerun={submit} openShell={openShell} />}
+          <form className="prompt" onSubmit={event => { event.preventDefault(); submit(input); }}
+            onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) suggest([]); }}>
+            <ChevronRight size={22} strokeWidth={2.6} className="text-primary" />
+            <input ref={prompt} aria-label="Command" value={input}
+              placeholder="kubectl get pods" spellCheck={false} autoComplete="off" autoCapitalize="off"
+              onChange={event => change(event.target.value)} onKeyDown={promptKey} />
+            {pending ?
+              <Button type="button" variant="secondary" size="sm" onClick={() => void stop()}>
+                <Square size={12} fill="currentColor" /> Stop
+              </Button> :
+              <Button type="submit" size="sm" disabled={!input.trim()}>
+                Run <CornerDownLeft size={14} />
+              </Button>}
+            {!!suggestions.length && <div className="completions">
+              {suggestions.map(item => <button key={item} type="button"
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => { change(item + " "); focus(); }}>{item}</button>)}
+            </div>}
+          </form>
+          {empty && <div className="examples">
+            <h2>Command examples</h2>
+            {examples.map(({ icon: Icon, label, command }) =>
+              <button key={command} onClick={() => { change(command); focus(); }}>
+                <Icon size={16} /><span>{label}</span><code>{command}</code><ArrowUpLeft size={15} />
+              </button>
+            )}
+          </div>}
+        </div>
+        {selection && <Sidecar paneID={id} stopLogs={stopLogs} key={selection.block + selection.row.uid} row={selection.row} close={dismiss}
+          exec={container => {
+            dispatch({ type: "shell", id, target: { directory: selection.row.directory, pod: selection.row, container } });
+          }} />}
+      </div>
+    </>}
   </section>;
 }

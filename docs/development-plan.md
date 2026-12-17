@@ -1,10 +1,10 @@
 # KuiGo rewrite plan
 
-**Status** — V0.3 is implemented. The remaining release check is a hands-on
+**Status** — V0.4 is implemented. The remaining release check is a hands-on
 run of the packaged app against a disposable cluster.
 
 Build alongside Kui so both apps can run against the same test cluster.
-The next milestone is V0.4 with an interactive terminal.
+The next milestone is V0.5 with resource changes and a CLI launcher.
 See the [architecture](architecture.md) for the source map and Go/Wails
 boundaries.
 
@@ -52,13 +52,13 @@ fixtures for the same scenarios in automated tests.
 
 ## V0.4 — Interactive terminal
 
-- [ ] Connect a Go pseudo-terminal to the webview. Add input, resize, paste,
+- [x] Connect a Go pseudo-terminal to the webview. Add input, resize, paste,
       signals, exit status, and per-pane shell sessions. Offer to open an
       unrecognized command in shell mode. Show the shell's active directory
       and make clear that its Kubernetes defaults can differ from the pane's.
-- [ ] Test `cd` with spaces, environment changes, pipes, redirects, and a
+- [x] Test `cd` with spaces, environment changes, pipes, redirects, and a
       full-screen editor. Verify one pane cannot change another pane's shell.
-- [ ] Add interactive `kubectl exec` with explicit context, namespace, pod,
+- [x] Add interactive `kubectl exec` with explicit context, namespace, pod,
       and container. Confirm that closing the session ends the local process.
 
 ## V0.5 — Resource changes and CLI launch
@@ -155,3 +155,18 @@ before redistributing any reused code or assets.
 - Manual desktop testing against a disposable cluster remains open. Run a
   watch and follow logs, interrupt the connection, then verify recovery,
   stop controls, and focus after closing a split.
+
+## V0.4 verification log
+
+- `make test`, `go test -race ./...`, and `go vet ./...` passed. Tests with
+  real local PTYs exercised shell isolation, paths containing spaces, pipes,
+  redirection, environment variables, resize, Ctrl+C, exit codes, and
+  shutdown during a read. Vim entered full-screen mode and saved a test file.
+- The offline kubectl fixture verified the container target, stale UID
+  rejection, interactive input and output, and local process shutdown.
+- All 19 React tests passed. The shell tests use a simulated renderer and
+  bindings to verify command review, split and tab lifecycles, and pod exec.
+- `make package` built 0.4.0. Signature verification passed. The app launched
+  with temporary preferences and demo data and logged a clean shutdown.
+- Manual checks remain for native WebKit keyboard and paste behavior,
+  resizing a full-screen editor in the app, and exec on a disposable cluster.

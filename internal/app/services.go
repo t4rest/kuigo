@@ -8,6 +8,7 @@ import (
 	"github.com/t4rest/kuigo/internal/modules/commands"
 	"github.com/t4rest/kuigo/internal/modules/kubernetes"
 	"github.com/t4rest/kuigo/internal/modules/settings"
+	"github.com/t4rest/kuigo/internal/modules/terminal"
 )
 
 type CommandService struct{ service *commands.Service }
@@ -36,6 +37,20 @@ func (s *ResourceService) ListEvents(ctx context.Context, ref kubernetes.Ref) ([
 func (s *ResourceService) StartLogs(paneID, runID string, ref kubernetes.Ref, opts kubernetes.LogOptions) error {
 	return s.service.StartLogs(paneID, runID, ref, opts)
 }
+
+// Expose session operations only. Application shutdown owns Manager.Close.
+type TerminalService struct{ manager *terminal.Manager }
+
+func NewTerminalService(m *terminal.Manager) *TerminalService { return &TerminalService{manager: m} }
+func (s *TerminalService) Open(ctx context.Context, req terminal.Request) error {
+	return s.manager.Open(ctx, req)
+}
+func (s *TerminalService) Read(id string) (terminal.Frame, error) { return s.manager.Read(id) }
+func (s *TerminalService) Write(id, data string) error            { return s.manager.Write(id, data) }
+func (s *TerminalService) Resize(id string, cols, rows uint16) error {
+	return s.manager.Resize(id, cols, rows)
+}
+func (s *TerminalService) Stop(id string) { s.manager.Stop(id) }
 
 type SettingsService struct{ service *settings.Service }
 

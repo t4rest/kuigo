@@ -16,8 +16,8 @@ The source map below points to the reference revision used for the rewrite.
 
 ## Kui source map
 
-V0.3 supports multiple panes, read-only resource inspection, live pod
-watches, resource events, and pod logs. Interactive shells are planned for V0.4.
+V0.4 supports multiple panes, read-only resource inspection, live pod
+watches, events, logs, local shells, and interactive container sessions.
 
 | Kui source | Proposed destination in `kuigo/` |
 | --- | --- |
@@ -25,7 +25,7 @@ watches, resource events, and pod logs. Interactive shells are planned for V0.4.
 | [Tabs and history](https://github.com/kubernetes-retired/kui/tree/7ff787d6193a9d47adf82c32304301157a072902/plugins/plugin-core-support/src), [tab state](https://github.com/kubernetes-retired/kui/blob/7ff787d6193a9d47adf82c32304301157a072902/plugins/plugin-kubectl/src/tab-state.ts) | [Workspace state](../frontend/src/app/workspace.ts) owns tabs, panes, history and selections. `internal/modules/sessions` resolves working directories. |
 | [Default client](https://github.com/kubernetes-retired/kui/blob/7ff787d6193a9d47adf82c32304301157a072902/plugins/plugin-client-default/src/index.tsx), [shared views](https://github.com/kubernetes-retired/kui/tree/7ff787d6193a9d47adf82c32304301157a072902/plugins/plugin-client-common/src/components) | `frontend/src/features/terminal`, `resources`, and `settings` render blocks, sortable rows, the sidecar detail panel, and preferences. |
 | [Kubernetes commands](https://github.com/kubernetes-retired/kui/tree/7ff787d6193a9d47adf82c32304301157a072902/plugins/plugin-kubectl/src/controller/kubectl), [resource models](https://github.com/kubernetes-retired/kui/tree/7ff787d6193a9d47adf82c32304301157a072902/plugins/plugin-kubectl-core/src), [detail modes](https://github.com/kubernetes-retired/kui/tree/7ff787d6193a9d47adf82c32304301157a072902/plugins/plugin-kubectl/src/lib/view/modes) | `internal/modules/kubernetes` maps resources to summaries and actions. `internal/infrastructure/kubectl` runs the local CLI. |
-| [Shell dispatch](https://github.com/kubernetes-retired/kui/blob/7ff787d6193a9d47adf82c32304301157a072902/plugins/plugin-bash-like/src/lib/cmds/catchall.ts) and [PTY sessions](https://github.com/kubernetes-retired/kui/tree/7ff787d6193a9d47adf82c32304301157a072902/plugins/plugin-bash-like/src/pty) | `internal/infrastructure/process` handles child processes. Add `pty` for interactive sessions and a terminal renderer such as xterm.js in the webview. |
+| [Shell dispatch](https://github.com/kubernetes-retired/kui/blob/7ff787d6193a9d47adf82c32304301157a072902/plugins/plugin-bash-like/src/lib/cmds/catchall.ts) and [PTY sessions](https://github.com/kubernetes-retired/kui/tree/7ff787d6193a9d47adf82c32304301157a072902/plugins/plugin-bash-like/src/pty) | [Terminal manager](../internal/modules/terminal/terminal.go) owns the PTYs. [Shell](../frontend/src/features/terminal/Shell.tsx) renders output with xterm.js. |
 
 ## Tabs and panes
 
@@ -79,6 +79,25 @@ check the pod UID and container before reading. Follow requests resume
 using the last timestamp and skip previously seen records at that timestamp.
 The client keeps 64 KiB of recent output per run. Snapshot updates are
 batched at 100 ms intervals. Each stream record is limited to 4 MiB.
+
+## Interactive sessions
+
+Each shell has a unique session ID. A split copies the graphical defaults
+and starts with a fresh prompt. Switching tabs keeps the mounted session.
+Unsupported input can be transferred to the local shell as a single line
+for review. The graphical dispatcher never invokes a shell on its own.
+
+`TerminalService` exposes Open, Read, Write, Resize, and Stop. The webview
+waits for xterm.js to consume a chunk before requesting the next 32 KiB.
+Base64 preserves bytes across the Wails JSON boundary. Input and resize calls
+run in order. On macOS the manager reads the shell directory from the process
+using `proc_pidinfo`. The directory label has no effect on the graphical pane.
+
+The pod shell reuses the inspected reference, verifies the UID and container,
+then starts `kubectl exec -it` with explicit target arguments. Kubernetes
+addresses exec by pod name, so replacement between the check and the exec
+request is still possible. Closing a session signals the foreground process
+group, terminates the local child, closes the PTY, and waits for exit.
 
 ## Execution and storage boundaries
 

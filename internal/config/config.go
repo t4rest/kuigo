@@ -11,7 +11,7 @@ const (
 	// AppName is the product name shown in the window and menu bar.
 	AppName = "KuiGo"
 	// Version is the application version.
-	Version = "0.3.0"
+	Version = "0.4.0"
 )
 
 // Config holds the local storage locations.

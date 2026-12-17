@@ -9,8 +9,12 @@ KuiGo was inspired by [Kui](https://github.com/kubernetes-retired/kui)
 and its approach to combining a command line with interactive results.
 This implementation uses Go, Wails v3, React, and TypeScript.
 
-## What works in V0.3
+## What works in V0.4
 
+- Open a local shell in any pane, run pipelines and editors, paste with
+  ⌘V, and interrupt the foreground process with Ctrl+C.
+- Select a pod and open **Containers** to start an interactive `/bin/sh`
+  in a specific container.
 - Watch pods with `k get pods -w`. Updates stay in the live table. KuiGo
   shows disconnections and reloads the list when the watch reconnects.
 - Open **Events** for the selected resource. Open **Logs** on a pod to
@@ -27,9 +31,9 @@ This implementation uses Go, Wails v3, React, and TypeScript.
   `-l`, list across namespaces with `-A`, or request `-o json` or `-o yaml`.
 - Change the theme and executable path in Settings.
 
-The prompt supports read-only Kubernetes queries and the local commands
-`pwd`, `cd`, `history [count]`, and `clear`. Interactive shells and resource
-changes are planned for later releases.
+The graphical prompt supports read-only Kubernetes queries and the local
+commands `pwd`, `cd`, `history [count]`, and `clear`. **Shell commands can
+modify files and cluster resources** with your existing permissions.
 
 ## Build and run
 
@@ -107,6 +111,29 @@ original command text with the pane's current defaults.
 | Tab | Complete a command, resource, flag, format, or previously listed name |
 | Ctrl+C | Cancel the active command or clear the input |
 | Esc | Close details and return to the prompt |
+
+## Interactive shells
+
+Choose the terminal icon **Open local shell** next to the pane directory.
+The shell starts in that directory and uses your local `$SHELL`, falling
+back to zsh. If you type an unsupported command in the graphical prompt,
+choose **Open in local shell** to review it before pressing Enter.
+
+Try `printf 'hello\n' | tr a-z A-Z`. Split the pane and open a second shell
+to work independently. Switching tabs keeps shells alive. Use `exit` to
+see the exit code or **Close shell** to return to the graphical prompt.
+Shell changes to the working directory and environment stay in that process.
+The shell uses its own Kubernetes defaults. Check the context and namespace
+before running commands that can change a cluster.
+
+For a container, select a pod, open **Containers**, and choose **Open /bin/sh**
+under the container you want. KuiGo rechecks the UID and container and starts
+`kubectl exec` with the original context, namespace, pod and container.
+This requires permission to exec and a container image that includes `/bin/sh`.
+
+In `make demo` the container session is simulated. Try `pwd`, `whoami` and
+`exit`. **The local shell is real even in demo mode.** It starts zsh with
+user startup files disabled and inherits the demo kubectl and kubeconfig.
 
 ## Local data
 

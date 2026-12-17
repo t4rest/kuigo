@@ -7,7 +7,7 @@ import type { Action, Pane } from "../../app/workspace";
 export interface Block {
   id: string;
   input: string;
-  result?: Pick<Result, "state" | "message" | "table" | "text">;
+  result?: Pick<Result, "offerShell" | "state" | "message" | "table" | "text">;
 }
 
 const maxBlocks = 50;

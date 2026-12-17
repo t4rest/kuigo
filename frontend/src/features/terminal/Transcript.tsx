@@ -15,11 +15,12 @@ interface Props {
   blocks: Block[];
   selection?: Selection;
   select: (selection: Selection) => void;
+  openShell: (input: string) => void;
   rerun: (input: string) => void;
   pending: boolean;
 }
 
-export function Transcript({ blocks, selection, select, rerun, pending }: Props) {
+export function Transcript({ blocks, selection, select, rerun, openShell, pending }: Props) {
   const transcript = useRef<HTMLDivElement>(null);
   const last = blocks[blocks.length - 1];
   useEffect(() => {
@@ -48,6 +49,9 @@ export function Transcript({ blocks, selection, select, rerun, pending }: Props)
             onClick={() => rerun(input)}><RotateCw size={15} /></Button>
         </div>
         {result?.message && <p className={result.state === "disconnected" ? "notice waiting" : "notice danger"} role="alert">{result.message}</p>}
+        {result?.offerShell && <Button variant="secondary" size="sm" onClick={() => openShell(input)}>
+          Open in local shell
+        </Button>}
         {result?.text && <Output text={result.text} />}
         {result?.table && <ResourceTable table={result.table}
           selected={selection?.block === id ? selection.row.uid : undefined}

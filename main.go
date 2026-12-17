@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -19,6 +20,7 @@ import (
 	"github.com/t4rest/kuigo/internal/modules/commands"
 	"github.com/t4rest/kuigo/internal/modules/kubernetes"
 	"github.com/t4rest/kuigo/internal/modules/settings"
+	"github.com/t4rest/kuigo/internal/modules/terminal"
 )
 
 //go:embed all:frontend/dist
@@ -56,18 +58,27 @@ func run() error {
 	logger.Info("started", "version", config.Version)
 	prefs := settings.NewService(db)
 	application.RegisterEvent[commands.Result](resultEvent)
-	service := commands.New(func(ctx context.Context) (kubernetes.Reader, error) {
+	client := func(ctx context.Context) (*kubectl.Client, error) {
 		current, err := prefs.Get(ctx)
 		if err != nil {
 			return nil, errors.New("could not read kubectl preferences")
 		}
 		return kubectl.New(current.KubectlPath)
-	}, func(result commands.Result) {
+	}
+	terminals := terminal.New(func(ctx context.Context, ref kubernetes.Ref, container string) (*exec.Cmd, error) {
+		c, err := client(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return c.PodShell(ctx, ref, container)
+	})
+	service := commands.New(func(ctx context.Context) (kubernetes.Reader, error) { return client(ctx) }, func(result commands.Result) {
 		application.Get().Event.Emit(resultEvent, result)
 	})
 
 	// macOS can exit without returning from Run. Both paths share cleanup.
 	cleanup := sync.OnceFunc(func() {
+		terminals.Close()
 		service.Close()
 		if err := db.Close(); err != nil {
 			logger.Error("close database", "error", err)
@@ -84,6 +95,7 @@ func run() error {
 		Services: []application.Service{
 			application.NewService(app.NewSettingsService(prefs)),
 			application.NewService(app.NewCommandService(service)),
+			application.NewService(app.NewTerminalService(terminals)),
 			application.NewService(app.NewResourceService(service)),
 		},
 		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(assets)},

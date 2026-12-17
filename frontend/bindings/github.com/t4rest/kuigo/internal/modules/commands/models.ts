@@ -6,6 +6,7 @@
 import * as kubernetes$0 from "../kubernetes/models.js";
 
 export interface Result {
+    "offerShell"?: boolean;
     "text": string;
     "directory": string;
     "paneID": string;

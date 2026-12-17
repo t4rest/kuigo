@@ -392,3 +392,22 @@ dialog [aria-pressed=true] { color: var(--primary); background: var(--tint); box
   color: var(--foreground); background: var(--background); white-space: pre-wrap;
   border: 1px solid var(--border); max-height: max(120px, 100cqh - 320px);
 }
+
+.shell-session { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.shell-heading, .shell-status {
+  display: flex; align-items: center; gap: 8px; flex: none; padding: 4px 12px;
+  font-size: 12px; color: var(--muted-foreground); background: var(--surface);
+}
+.shell-heading > svg, .shell-heading button, .shell-heading strong { flex: none; }
+.shell-heading > svg { color: var(--primary); }
+.shell-heading strong { color: var(--foreground); font-weight: 600; }
+.shell-heading .cwd { user-select: text; min-width: 0; direction: ltr; }
+.shell-note { color: var(--muted-foreground); font-size: 12px; padding: 6px 12px; }
+.shell-viewport { flex: 1; min-height: 0; background: #10131a; padding: 10px; }
+.shell-host, .shell-host .xterm { height: 100%; }
+.shell-host .xterm { user-select: text; }
+.shell-status { justify-content: space-between; padding-block: 0; }
+@container (max-width: 480px) {
+  .shell-heading { gap: 4px; padding-inline: 6px; }
+  .shell-heading > svg { display: none; }
+}

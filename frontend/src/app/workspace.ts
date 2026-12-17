@@ -1,6 +1,7 @@
+import type { ShellTarget } from "../features/terminal/Shell";
 import type { Scope } from "../api/commands";
 
-export type Pane = { id: string; scope: Scope; history: string[] };
+export type Pane = { id: string; scope: Scope; history: string[]; shell?: ShellTarget };
 type Direction = "right" | "below";
 type Layout = Pane | { direction: Direction; first: Layout; second: Layout };
 type Tab = { id: number; active: string; layout: Layout };
@@ -13,6 +14,7 @@ export type Action =
   | { type: "close"; id: string }
   | { type: "split"; direction: Direction }
   | { type: "scope"; id: string; changes: Partial<Scope> }
+  | { type: "shell"; id: string; target?: ShellTarget }
   | { type: "history"; id: string; input?: string };
 
 function newTab(id: number): Tab {
@@ -46,8 +48,9 @@ export function workspace(state: Workspace, action: Action): Workspace {
 
   const updated = tabs.map(tab => {
     // Background commands can complete after the user has switched tabs.
-    if (action.type === "scope" || action.type === "history") {
+    if (action.type === "shell" || action.type === "scope" || action.type === "history") {
       const layout = edit(tab.layout, action.id, pane => {
+        if (action.type === "shell") return { ...pane, shell: action.target };
         if (action.type === "scope") return { ...pane, scope: { ...pane.scope, ...action.changes } };
         return { ...pane, history: action.input ? [...pane.history, action.input].slice(-100) : [] };
       })!;
@@ -62,7 +65,7 @@ export function workspace(state: Workspace, action: Action): Workspace {
         const layout = edit(tab.layout, tab.active, pane => ({
           direction: action.direction,
           first: pane,
-          second: { ...pane, id, scope: { ...pane.scope }, history: [...pane.history] },
+          second: { id, scope: { ...pane.scope }, history: [...pane.history] },
         }))!;
         return { ...tab, active: id, layout };
       }
