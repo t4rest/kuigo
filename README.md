@@ -38,6 +38,23 @@ The graphical prompt supports read-only Kubernetes queries and the local
 commands `pwd`, `cd`, `history [count]`, and `clear`. **Shell commands can
 modify files and cluster resources** with your existing permissions.
 
+## Install on a Mac
+
+KuiGo runs on macOS 13 and later. Choose the installer for your Mac
+(`arm64` for Apple silicon or `x86_64` for Intel). Quit an existing copy of
+KuiGo before replacing it.
+
+- **DMG** — Open the disk image, drag **KuiGo** to **Applications**, then
+  eject the disk image and open KuiGo from Applications.
+- **PKG** — Open the package and follow Installer. This installs
+  `/Applications/KuiGo.app` and, by default, `/usr/local/bin/kubectl-kuigo`.
+  Choose **Customize** to deselect the plugin. The package requires
+  administrator access.
+
+Install `kubectl` separately and configure your kubeconfig for live data.
+The packaged app includes its frontend and Go backend. You only need the
+build tools below when compiling from source.
+
 ## Build and run
 
 Use macOS 13 or later with Xcode Command Line Tools, Go 1.26+, Node.js 22.12+
@@ -55,6 +72,20 @@ make run
 `make run` builds and opens the locally signed `bin/kuigo.app`.
 If macOS cannot find `kubectl`, open **Settings** and enter the absolute
 path printed by `command -v kubectl`.
+
+## Build installers
+
+After `make setup`, run `make installers` to create both files in `bin/`.
+For just one format, run `make dmg` or `make pkg`. Filenames include the
+app version and architecture, for example `KuiGo-0.5.0-macOS-arm64.dmg`.
+Installers are local build outputs and are excluded from Git.
+
+The default build uses ad hoc signatures on the executables. For public
+distribution, set `DEVELOPER_ID_APPLICATION` to the full name of your
+Developer ID Application identity. For the PKG also set
+`DEVELOPER_ID_INSTALLER` to the Developer ID Installer identity. Run the
+build again, then [notarize each distribution file and staple its ticket](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/).
+The build does not upload artifacts to Apple.
 
 ## Try it
 
@@ -210,6 +241,7 @@ Review them before sharing.
 | `make build` | Compile the desktop binary |
 | `make plugin` | Build `bin/kubectl-kuigo` |
 | `make package` | Build the plugin and verify the macOS app bundle |
+| `make installers` | Create a drag-and-drop DMG and an installer PKG with the optional plugin |
 
 To test the installed CLI against a temporary local API server with its
 own kubeconfig, run the optional integration test.

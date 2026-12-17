@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="380" viewBox="0 0 540 380">
+  <defs>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#fcfefd"/>
+      <stop offset="1" stop-color="#e5f6f2"/>
+    </linearGradient>
+    <pattern id="mesh" width="72" height="42" patternUnits="userSpaceOnUse">
+      <path d="M0 0 36 21 72 0M0 42 36 21 72 42M0 0V42M36 21V42" fill="none" stroke="#1a897f" stroke-opacity=".1"/>
+    </pattern>
+  </defs>
+  <path fill="url(#paper)" d="M0 0h540v380H0z"/>
+  <path fill="url(#mesh)" d="M0 271 156 362 270 296 388 365 540 277V380H0z"/>
+  <g font-family="Helvetica Neue,Helvetica,sans-serif" text-anchor="middle">
+    <text x="270" y="56" font-size="25" font-weight="bold" fill="#173640">Install KuiGo</text>
+    <text x="270" y="81" font-size="14" fill="#446361">Drag KuiGo to the Applications folder</text>
+  </g>
+  <path d="M239 165H301M286 150L301 165 286 180" fill="none" stroke="#138374" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

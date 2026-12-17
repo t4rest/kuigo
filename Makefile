@@ -3,7 +3,7 @@ WAILS ?= wails3
 WAILS_VERSION := v3.1.0
 WAILS_VITE_PORT ?= 9255
 
-.PHONY: plugin setup dev build package run demo test test-go test-frontend bindings
+.PHONY: plugin setup dev build package installers dmg pkg run demo test test-go test-frontend bindings
 
 setup:
 	@if [ "$$($(WAILS) version 2>&1)" != "$(WAILS_VERSION)" ]; then \
@@ -22,6 +22,11 @@ plugin:
 
 package: plugin
 	$(WAILS) package
+
+installers: dmg pkg
+
+dmg pkg: package
+	WAILS="$(WAILS)" /bin/bash build/darwin/installer.sh $@
 
 run: package
 	open bin/kuigo.app
